@@ -6,6 +6,8 @@
 #include "ColorPalletes.h"
 #include "DialogManager.h"
 #include "Transform.h"
+#include "FieldDrawers.h"
+#include "SerializableScript.h"
 REGISTER_DIALOG(InspectorDialog);
 
 void InspectorDialog::Draw()
@@ -175,7 +177,7 @@ void InspectorDialog::Draw()
 			int uniqueFieldId = 0;
 			for (auto &field : fields)
 			{
-				field->Draw({displayEntity, script, uniqueId + "##" + std::to_string(uniqueFieldId)});
+				FieldDrawerRegistry::get().Draw(*field, {displayEntity, script, uniqueId + "##" + std::to_string(uniqueFieldId)});
 				uniqueFieldId++;
 			}
 			// Fields

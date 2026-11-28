@@ -19,11 +19,15 @@ This project was also heavily influenced by the game I made as a remake of [Colo
 - Transform tools and gizmo support for scene manipulation
 - Drag-and-drop interaction for entities and scene objects
 - Command-based editing with undo/redo support
-- Collision and physics-related components
+- Play mode that restores the editor scene (including unsaved edits) when you stop
+- Fixed-timestep physics (60 Hz) with rigidbodies, triggers and collision callbacks
+- Uniform-grid broadphase collision with box, circle and polygon colliders
+- C++ gameplay scripts compiled into a DLL and hot reloaded while the editor runs
 - Audio support through SFML
 - Input handling and camera systems
 - Basic gameplay UI elements for editor-driven playtesting
-- Serialization support for scenes, entities, and editor data
+- Versioned JSON scene and prefab format with typed values; older files are migrated on load
+- Unit tests and CI on every pull request
 
 ## What it does not include, but might be added  
 - Proper File explorer navigation in-engine -> Currently being done on Build Pipeline branch
@@ -34,8 +38,9 @@ This project was also heavily influenced by the game I made as a remake of [Colo
 ## What can be improved   
 I am aware that potential employers and recruiters might be looking at this page, and the code is clearly not perfect.
 - One thing that bothers me is how I approached drawing all the ImGui windows. I made one file , imguiHandler.cpp, and just started adding to it. This could be refactored to feature a more abstract and object oriented approach, making it easy for users to also make their own dialogs easily. -> Almost fixed, dialogs are separate now, but they are blocked on editor game mode :D.
-- Entities is responsible for drawing the serialized components on the inspector. This was deliberate but there is probably a better way.. looking into it.
-- 
+- ~~Entities is responsible for drawing the serialized components on the inspector.~~ -> Fixed. Serialized fields are now data only (typed JSON in, typed JSON out), and the inspector draws them through a `FieldDrawerRegistry` keyed by field type. Custom field types can register their own drawer, and the serialization code no longer depends on ImGui.
+- The editor and the exported game still share one `Engine` class, switched by an `isEngine` flag. Splitting it into an editor app and a runtime app on a shared core is the next big refactor.
+- Scripts still hold raw pointers to other entities (e.g. an enemy keeping a pointer to the game manager). Destroying the target during play leaves the pointer dangling; a small GUID-backed handle would make these references safe.
 - To be continued (But if you are a recruiter, feel free to ask me about my design decisions :).)
 
 ## Tech stack
@@ -47,11 +52,17 @@ I am aware that potential employers and recruiters might be looking at this page
 
 ## Build
 
-The project is built with CMake. From the project root, you can generate and build it with:
+The project is built with CMake and MSVC (Visual Studio 2022; the bundled SFML libraries are MSVC builds). From the project root:
 
 ```bash
-cmake -S . -B build
-cmake --build build
+cmake --preset all
+cmake --build --preset all
+```
+
+Run the unit tests with:
+
+```bash
+ctest --test-dir build -C Debug
 ```
 
 ## Notes

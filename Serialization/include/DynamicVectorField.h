@@ -1,200 +1,134 @@
 #pragma once
 
-#include "SerializedField.h"
-#include "imgui.h"
-
-#include <vector>
-#include <string>
 #include <sstream>
+#include <string>
 #include <type_traits>
+#include <vector>
 
+#include "SerializedField.h"
+#include "Vector2.h"
+
+// std::vector<T> of int, float, bool, std::string or Vector2F, stored as a
+// JSON array of typed elements (a Vector2F element is [x, y]).
 template <typename T>
 class DynamicVectorField : public SerializedField
 {
-private:
-    std::vector<T> *value;
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, float> || std::is_same_v<T, bool> ||
+                      std::is_same_v<T, std::string> || std::is_same_v<T, Vector2F>,
+                  "DynamicVectorField supports std::vector of int, float, bool, std::string or Vector2F");
 
 public:
-    DynamicVectorField(
-        const char *name,
-        std::vector<T> *value)
-        : SerializedField(name),
-          value(value)
+    using Element = T;
+
+    DynamicVectorField(const char *name, std::vector<T> *value) : SerializedField(name), value(value) {}
+
+    // e.g. "list<int>", "list<vec2f>"
+    const char *GetTypeName() const override
     {
-    }
-    void Draw(const FieldDrawContext &context) override;
-
-    std::string Serialize() override;
-
-    void Deserialize(const std::string &serialized) override;
-};
-///TODO: Factory pattern for Vectors: input type -> output TypeField, so that VectorField<T> can just call Draw of each TypeField
-template <typename T>
-void DynamicVectorField<T>::Draw(const FieldDrawContext &context)
-{
-    int removeIndex = -1;
-    LOG_DEBUG("DynamicVectorField T = ", typeid(T).name());
-    for (size_t i = 0; i < value->size(); ++i)
-    {
-        std::string id =
-            context.fieldId + "_" + std::to_string(i);
-
-        ImGui::PushID(id.c_str());
-
-        ImGui::Text("%d.", static_cast<int>(i + 1));
-        ImGui::SameLine();
-
         if constexpr (std::is_same_v<T, int>)
-        {
-            int temp = (*value)[i];
-
-            ImGui::SetNextItemWidth(-40);
-
-            if (ImGui::InputInt("##value", &temp))
-                (*value)[i] = temp;
-        }
+            return "list<int>";
         else if constexpr (std::is_same_v<T, float>)
-        {
-            float temp = (*value)[i];
-
-            ImGui::SetNextItemWidth(-40);
-
-            if (ImGui::InputFloat("##value", &temp))
-                (*value)[i] = temp;
-        }
+            return "list<float>";
         else if constexpr (std::is_same_v<T, bool>)
-        {
-            bool temp = (*value)[i];
-
-            if (ImGui::Checkbox("##value", &temp))
-                (*value)[i] = temp;
-        }
+            return "list<bool>";
         else if constexpr (std::is_same_v<T, std::string>)
+            return "list<string>";
+        else
+            return "list<vec2f>";
+    }
+
+    json Serialize() const override
+    {
+        json out = json::array();
+        for (const T &element : *value)
+            out.push_back(WriteElement(element));
+        return out;
+    }
+
+    bool Deserialize(const json &input) override
+    {
+        std::vector<T> parsed;
+
+        if (input.is_array())
         {
-            char buffer[200]{};
-            strncpy_s(
-                buffer,
-                (*value)[i].c_str(),
-                sizeof(buffer) - 1);
-
-            ImGui::SetNextItemWidth(-40);
-
-            if (ImGui::InputText(
-                    "##value",
-                    buffer,
-                    sizeof(buffer)))
+            for (const json &element : input)
             {
-                (*value)[i] = buffer;
+                T item{};
+                if (!ReadElement(element, item))
+                    return RejectValue(input, "an array of matching elements");
+                parsed.push_back(item);
             }
-        }else if constexpr (std::is_same_v<T, Vector2F>)
-        {
-            Vector2F temp = (*value)[i];
-
-            ImGui::SetNextItemWidth(-40);
-
-            if (ImGui::InputFloat2("##value", &temp.x))
-                (*value)[i] = temp;
         }
-
-        ImGui::SameLine();
-
-        if (ImGui::Button("X"))
-            removeIndex = static_cast<int>(i);
-
-        ImGui::PopID();
-    }
-
-    if (removeIndex >= 0)
-        value->erase(value->begin() + removeIndex);
-
-    if (ImGui::Button(
-            ("+ Add##" + context.fieldId).c_str(),
-            ImVec2(-1, 0)))
-    {
-        value->push_back(T{});
-    }
-}
-
-template <typename T>
-std::string DynamicVectorField<T>::Serialize()
-{
-    std::string result;
-
-    for (size_t i = 0; i < value->size(); ++i)
-    {
-        if (i > 0)
-            result += ";";
-
-        if constexpr (std::is_same_v<T, bool>)
+        else if (input.is_string())
         {
-            result += (*value)[i] ? "1" : "0";
-        }
-        else if constexpr (std::is_arithmetic_v<T>)
-        {
-            result += std::to_string((*value)[i]);
-        }else if constexpr (std::is_same_v<T, Vector2F>)
-        {
-            result += std::to_string((*value)[i].x) + "|" + std::to_string((*value)[i].y);
+            // Legacy v1: "a;b;c", Vector2F elements as "x|y".
+            std::stringstream ss(input.get<std::string>());
+            std::string token;
+            while (std::getline(ss, token, ';'))
+            {
+                if (token.empty())
+                    continue;
+                T item{};
+                if (!ReadLegacyElement(token, item))
+                    return RejectValue(input, "a legacy ';'-separated list");
+                parsed.push_back(item);
+            }
         }
         else
         {
-            result += (*value)[i];
+            return RejectValue(input, "an array");
         }
+
+        *value = std::move(parsed);
+        return true;
     }
 
-    return result;
-}
+    std::vector<T> *Values() { return value; }
 
-template <typename T>
-void DynamicVectorField<T>::Deserialize(const std::string &serialized)
-{
-    value->clear();
-
-    if (serialized.empty())
-        return;
-
-    std::stringstream ss(serialized);
-    std::string token;
-
-    while (std::getline(ss, token, ';'))
+private:
+    static bool ReadElement(const json &v, T &out)
     {
-        if (token.empty())
-            continue;
-
-        try
+        if constexpr (std::is_same_v<T, int>)
+            return FieldJson::ReadInt(v, out);
+        else if constexpr (std::is_same_v<T, float>)
+            return FieldJson::ReadFloat(v, out);
+        else if constexpr (std::is_same_v<T, bool>)
+            return FieldJson::ReadBool(v, out);
+        else if constexpr (std::is_same_v<T, std::string>)
+            return FieldJson::ReadString(v, out);
+        else
         {
-            if constexpr (std::is_same_v<T, int>)
-            {
-                value->push_back(std::stoi(token));
-            }
-            else if constexpr (std::is_same_v<T, float>)
-            {
-                value->push_back(std::stof(token));
-            }
-            else if constexpr (std::is_same_v<T, bool>)
-            {
-                value->push_back(token == "1");
-            }
-            else if constexpr (std::is_same_v<T, std::string>)
-            {
-                value->push_back(token);
-            }else if constexpr (std::is_same_v<T, Vector2F>)
-            {
-                std::stringstream vecStream(token);
-                std::string xStr, yStr;
-                if (std::getline(vecStream, xStr, '|') && std::getline(vecStream, yStr))
-                {
-                    float x = std::stof(xStr);
-                    float y = std::stof(yStr);
-                    value->push_back(Vector2F{x, y});
-                }
-            }
-        }
-        catch (...)
-        {
-            LOG_WARNING(
-                "Failed to deserialize vector element: ",
-                token.c_str());
+            if (!v.is_array() || v.size() != 2)
+                return false;
+            return FieldJson::ReadFloat(v[0], out.x) && FieldJson::ReadFloat(v[1], out.y);
         }
     }
-}
+
+    static bool ReadLegacyElement(const std::string &token, T &out)
+    {
+        if constexpr (std::is_same_v<T, Vector2F>)
+        {
+            const auto bar = token.find('|');
+            if (bar == std::string::npos)
+                return false;
+            return FieldJson::ReadFloat(json(token.substr(0, bar)), out.x) &&
+                   FieldJson::ReadFloat(json(token.substr(bar + 1)), out.y);
+        }
+        else
+        {
+            return ReadElement(json(token), out);
+        }
+    }
+
+    static json WriteElement(const T &v)
+    {
+        if constexpr (std::is_same_v<T, float>)
+            return FieldJson::FromFloat(v);
+        else if constexpr (std::is_same_v<T, Vector2F>)
+            return json::array({FieldJson::FromFloat(v.x), FieldJson::FromFloat(v.y)});
+        else
+            return v;
+    }
+
+    std::vector<T> *value;
+};

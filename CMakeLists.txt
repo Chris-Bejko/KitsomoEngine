@@ -167,6 +167,7 @@ if(BUILD_TESTING)
         Systems/include/
         Tools/include/
         Collision/
+        include/
     )
 
     function(add_engine_unit_test test_name)
@@ -196,6 +197,9 @@ if(BUILD_TESTING)
     add_engine_unit_test(Timestep.CapsStepsAndDropsBacklog)
     add_engine_unit_test(Broadphase.FindsOverlapsOnceAndSkipsFarBoxes)
     add_engine_unit_test(Broadphase.MatchesBruteForceIncludingLargeAndInvalidBoxes)
+    add_engine_unit_test(Fields.TypedRoundTripAndLegacyStrings)
+    add_engine_unit_test(Fields.RejectMismatchAndKeepValue)
+    add_engine_unit_test(SceneFormat.MigratesOldAndRejectsNewer)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)

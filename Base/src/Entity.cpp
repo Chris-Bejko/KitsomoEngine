@@ -22,6 +22,11 @@
 #include <typeinfo>
 #include <typeindex>
 
+std::string EntityGUIDOf(const Component *component)
+{
+	return component && component->entity ? component->entity->GetGUID() : std::string();
+}
+
 Entity::Entity(std::string name, std::string guid)
 {
 	this->transform = this->AddComponent<Transform>(0, 0);

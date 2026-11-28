@@ -25,6 +25,7 @@
 #include "Sprite.h"
 #include "EventSystem.h"
 #include "GUIDRemap.h"
+#include "SceneFormat.h"
 #include <unordered_map>
 #include <algorithm>
 #include <cmath>
@@ -535,7 +536,7 @@ void Engine::Save(const std::string &filename)
 		return;
 	}
 
-	file << root.dump(2);
+	file << SceneFormat::Wrap(std::move(root)).dump(2);
 	file.close();
 
 	LOG_INFO("Saved: ", path.string().c_str());
@@ -1087,7 +1088,7 @@ void Engine::SavePrefab(Entity *entity)
 		return;
 	}
 
-	file << root.dump(2);
+	file << SceneFormat::Wrap(std::move(root)).dump(2);
 	file.close();
 
 	LOG_INFO("Saved prefab: ", path.string().c_str());
@@ -1299,6 +1300,16 @@ void Engine::UpdateEditorCamera(float dt)
 	window->setView(view);
 }
 
+// A string member, or "" if it is missing or null. Any other type is
+// malformed and throws (the caller rejects the file).
+static std::string StringOrEmpty(const json &object, const char *key)
+{
+	auto it = object.find(key);
+	if (it == object.end() || it->is_null())
+		return "";
+	return it->get<std::string>();
+}
+
 std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 {
 	std::vector<SerializedEntity> entities;
@@ -1323,17 +1334,32 @@ std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 		return entities;
 	}
 
-	json entityArray = root.is_array() ? root : json::array({root});
+	// Upgrade older formats to the current one; refuse unknown/newer files
+	// instead of half-reading them (a later save would then lose data).
+	std::string migrationError;
+	const int fileVersion = SceneFormat::VersionOf(root);
+	if (!SceneFormat::Migrate(root, migrationError))
+	{
+		LOG_ERROR("Cannot load ", fileName.c_str(), ": ", migrationError);
+		return entities;
+	}
+	if (fileVersion < SceneFormat::kCurrentVersion)
+	{
+		LOG_INFO("Loaded ", fileName.c_str(), " (format v", fileVersion, ", upgraded to v",
+				 SceneFormat::kCurrentVersion, " in memory; saving will write v", SceneFormat::kCurrentVersion, ")");
+	}
 
-	for (auto &entityJson : entityArray)
+	try
+	{
+	for (auto &entityJson : root["entities"])
 	{
 		SerializedEntity entity;
 
-		entity.SetName(entityJson.value("name", ""));
+		entity.SetName(StringOrEmpty(entityJson, "name"));
 
-		entity.SetGUID(entityJson.value("guid", ""));
+		entity.SetGUID(StringOrEmpty(entityJson, "guid"));
 
-		entity.SetParentGUID(entityJson.value("parent", ""));
+		entity.SetParentGUID(StringOrEmpty(entityJson, "parent"));
 
 		if (!entityJson.contains("components"))
 		{
@@ -1345,29 +1371,28 @@ std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 		{
 			SerializedComponent component;
 
-			component.SetType(compJson.value("type", ""));
+			component.SetType(StringOrEmpty(compJson, "type"));
 
-			component.SetGUID(compJson.value("guid", ""));
+			component.SetGUID(StringOrEmpty(compJson, "guid"));
 
-			if (compJson.contains("fields"))
+			if (compJson.contains("fields") && compJson["fields"].is_object())
 			{
+				// Typed values go straight to the fields, which validate them.
 				for (auto &[name, value] : compJson["fields"].items())
-				{
-					std::string serializedValue;
-					if (value.is_string())
-						serializedValue = value.get<std::string>();
-					else if (value.is_boolean())
-						serializedValue = value.get<bool>() ? "1" : "0";
-					else
-						serializedValue = value.dump();
-					component.AddSerializedField(name, serializedValue);
-				}
+					component.AddSerializedField(name, value);
 			}
 
 			entity.GetComponents().push_back(std::move(component));
 		}
 
 		entities.push_back(std::move(entity));
+	}
+	}
+	catch (const json::exception &e)
+	{
+		// e.g. "name" is a number. Load nothing rather than a partial scene.
+		LOG_ERROR("Malformed scene data in ", fileName.c_str(), ": ", e.what());
+		entities.clear();
 	}
 
 	return entities;

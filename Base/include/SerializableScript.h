@@ -39,7 +39,21 @@ public:
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
         std::string typeName = ComponentTypeName(typeid(T));
 
-        serializedFields.push_back(std::make_unique<ComponentRefField>(name, reinterpret_cast<Component **>(&ptr), typeName));
+        // Typed access: a component of the wrong type is rejected rather than
+        // reinterpret_cast into the T* member (which also broke if T was not
+        // at offset 0 inside the component).
+        T **slot = &ptr;
+        serializedFields.push_back(std::make_unique<ComponentRefField>(
+            name,
+            [slot]() -> Component * { return *slot; },
+            [slot](Component *component) -> bool {
+                T *typed = dynamic_cast<T *>(component);
+                if (component && !typed)
+                    return false;
+                *slot = typed;
+                return true;
+            },
+            typeName));
     }
 
     template <typename T>

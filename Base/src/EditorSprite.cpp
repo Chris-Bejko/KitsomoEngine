@@ -1,4 +1,5 @@
 #include "EditorSprite.h"
+#include "imgui.h"
 #include "Engine.h"
 #include "Transform.h"
 #include "imguiHandler.h"

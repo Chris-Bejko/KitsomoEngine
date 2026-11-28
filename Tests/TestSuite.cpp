@@ -12,6 +12,10 @@
 #include "GUIDRemap.h"
 #include "FixedTimestep.h"
 #include "BroadphaseGrid.h"
+#include "PrimitiveField.h"
+#include "MathVectorField.h"
+#include "DynamicVectorField.h"
+#include "SceneFormat.h"
 
 #include <cmath>
 #include <limits>
@@ -533,6 +537,7 @@ namespace
         rootComp.AddSerializedField("childSprite", "child-guid|child-comp-guid");
         rootComp.AddSerializedField("target", "scene-entity-guid");
         rootComp.AddSerializedField("speed", "5");
+        rootComp.AddSerializedField("childSpriteTyped", nlohmann::json{{"entity", "child-guid"}, {"component", "child-comp-guid"}});
         root.AddComponent(rootComp);
 
         SerializedEntity child("Child", "child-guid");
@@ -573,6 +578,8 @@ namespace
         CHECK(testName, child.GetParentGUID() == root.GetGUID());
         const auto& fields = root.GetComponents()[0].GetFields();
         CHECK(testName, fields.at("childSprite") == child.GetGUID() + "|" + child.GetComponents()[0].GetGUID());
+        CHECK(testName, fields.at("childSpriteTyped")["entity"] == child.GetGUID());
+        CHECK(testName, fields.at("childSpriteTyped")["component"] == child.GetComponents()[0].GetGUID());
 
         // References outside the instance and plain values are untouched.
         CHECK(testName, fields.at("target") == "scene-entity-guid");
@@ -692,6 +699,127 @@ namespace
         CHECK(testName, filtered.size() == 1 && filtered[0] == std::make_pair(0u, 1u));
     }
 
+    void FieldsTypedRoundTripAndLegacyStrings()
+    {
+        const char* testName = "Fields.TypedRoundTripAndLegacyStrings";
+        using json = nlohmann::json;
+
+        int i = 7;
+        float f = 0.05f;
+        bool b = true;
+        std::string s = "hello";
+        unsigned int u = 3;
+        Vector2F v(1.5f, -2.f);
+        std::vector<int> ints{1, 2, 3};
+        std::vector<Vector2F> points{Vector2F(1.f, 2.f)};
+
+        PrimitiveField<int> intField("i", &i);
+        PrimitiveField<float> floatField("f", &f);
+        PrimitiveField<bool> boolField("b", &b);
+        PrimitiveField<std::string> stringField("s", &s);
+        PrimitiveField<unsigned int> uintField("u", &u);
+        MathVectorField<float, Vector2F> vecField("v", &v);
+        DynamicVectorField<int> intsField("ints", &ints);
+        DynamicVectorField<Vector2F> pointsField("points", &points);
+
+        // Written as typed JSON, not strings.
+        CHECK(testName, intField.Serialize() == json(7));
+        CHECK(testName, floatField.Serialize().dump() == "0.05"); // shortest round-trip text
+        CHECK(testName, boolField.Serialize() == json(true));
+        CHECK(testName, stringField.Serialize() == json("hello"));
+        CHECK(testName, vecField.Serialize() == json::array({1.5, -2.0}));
+        CHECK(testName, intsField.Serialize() == json::array({1, 2, 3}));
+        CHECK(testName, pointsField.Serialize() == json::parse("[[1.0, 2.0]]"));
+        CHECK(testName, std::string(vecField.GetTypeName()) == "vec2f");
+        CHECK(testName, std::string(intsField.GetTypeName()) == "list<int>");
+
+        // Typed values read back.
+        CHECK(testName, intField.Deserialize(json(-4)) && i == -4);
+        CHECK(testName, floatField.Deserialize(json(2.5)) && NearlyEqual(f, 2.5f));
+        CHECK(testName, boolField.Deserialize(json(false)) && !b);
+        CHECK(testName, uintField.Deserialize(json(9)) && u == 9);
+        CHECK(testName, vecField.Deserialize(json::array({3, 4})) && v == Vector2F(3.f, 4.f));
+        CHECK(testName, intsField.Deserialize(json::array({5})) && ints == std::vector<int>{5});
+
+        // Legacy v1 strings still load.
+        CHECK(testName, intField.Deserialize(json("12")) && i == 12);
+        CHECK(testName, floatField.Deserialize(json("0.500000")) && NearlyEqual(f, 0.5f));
+        CHECK(testName, boolField.Deserialize(json("1")) && b);
+        CHECK(testName, boolField.Deserialize(json("0")) && !b);
+        CHECK(testName, vecField.Deserialize(json("1.000000|2.000000")) && v == Vector2F(1.f, 2.f));
+        CHECK(testName, intsField.Deserialize(json("4;5;6")) && ints == std::vector<int>({4, 5, 6}));
+        CHECK(testName, pointsField.Deserialize(json("1|2;3|4")) && points.size() == 2 && points[1] == Vector2F(3.f, 4.f));
+    }
+
+    void FieldsRejectMismatchAndKeepValue()
+    {
+        const char* testName = "Fields.RejectMismatchAndKeepValue";
+        using json = nlohmann::json;
+
+        int i = 7;
+        float f = 1.f;
+        bool b = true;
+        unsigned int u = 3;
+        Vector2F v(1.f, 2.f);
+        std::vector<int> ints{1};
+
+        PrimitiveField<int> intField("i", &i);
+        PrimitiveField<float> floatField("f", &f);
+        PrimitiveField<bool> boolField("b", &b);
+        PrimitiveField<unsigned int> uintField("u", &u);
+        MathVectorField<float, Vector2F> vecField("v", &v);
+        DynamicVectorField<int> intsField("ints", &ints);
+
+        // Typos and type changes fail loudly and leave the value alone
+        // (previously "5x" became 5 and an unparsable value became 0).
+        CHECK(testName, !intField.Deserialize(json("5x")) && i == 7);
+        CHECK(testName, !intField.Deserialize(json("")) && i == 7);
+        CHECK(testName, !intField.Deserialize(json(2.5)) && i == 7);
+        CHECK(testName, !floatField.Deserialize(json::object()) && NearlyEqual(f, 1.f));
+        CHECK(testName, !boolField.Deserialize(json("maybe")) && b);
+        CHECK(testName, !uintField.Deserialize(json("-3")) && u == 3);
+        CHECK(testName, !uintField.Deserialize(json(-3)) && u == 3);
+        CHECK(testName, !vecField.Deserialize(json::array({1})) && v == Vector2F(1.f, 2.f));
+        CHECK(testName, !vecField.Deserialize(json("1|2|3")) && v == Vector2F(1.f, 2.f));
+        CHECK(testName, !intsField.Deserialize(json::array({1, "two"})) && ints == std::vector<int>{1});
+    }
+
+    void SceneFormatMigratesOldAndRejectsNewer()
+    {
+        const char* testName = "SceneFormat.MigratesOldAndRejectsNewer";
+        using json = nlohmann::json;
+        std::string error;
+
+        // The registered migrations cover every version step.
+        CHECK(testName, SceneFormat::Migrations().size() == static_cast<size_t>(SceneFormat::kCurrentVersion - 1));
+
+        // v1: bare array of entities.
+        json v1 = json::parse(R"([{"name": "Player", "components": [{"type": "Transform", "fields": {"position.x": "5"}}]}])");
+        CHECK(testName, SceneFormat::VersionOf(v1) == 1);
+        CHECK(testName, SceneFormat::Migrate(v1, error));
+        CHECK(testName, v1["version"] == SceneFormat::kCurrentVersion);
+        CHECK(testName, v1["format"] == SceneFormat::kFormatName);
+        CHECK(testName, v1["entities"].size() == 1 && v1["entities"][0]["name"] == "Player");
+
+        // Very old single-entity prefab object.
+        json lone = json::parse(R"({"name": "Bullet", "components": []})");
+        CHECK(testName, SceneFormat::Migrate(lone, error) && lone["entities"].size() == 1);
+
+        // Current version passes through unchanged.
+        json current = SceneFormat::Wrap(json::array());
+        const json before = current;
+        CHECK(testName, SceneFormat::Migrate(current, error) && current == before);
+
+        // Newer files and garbage are refused, and left untouched.
+        json newer = json{{"format", SceneFormat::kFormatName}, {"version", SceneFormat::kCurrentVersion + 1}, {"entities", json::array()}};
+        const json newerBefore = newer;
+        CHECK(testName, !SceneFormat::Migrate(newer, error) && !error.empty() && newer == newerBefore);
+        json garbage = json(42);
+        CHECK(testName, !SceneFormat::Migrate(garbage, error));
+        json otherFormat = json{{"format", "SomethingElse"}, {"version", 2}};
+        CHECK(testName, !SceneFormat::Migrate(otherFormat, error));
+    }
+
     struct TestCase
     {
         const char* name;
@@ -722,6 +850,9 @@ namespace
         {"Timestep.CapsStepsAndDropsBacklog", FixedTimestepCapsStepsAndDropsBacklog},
         {"Broadphase.FindsOverlapsOnceAndSkipsFarBoxes", BroadphaseFindsOverlapsOnce},
         {"Broadphase.MatchesBruteForceIncludingLargeAndInvalidBoxes", BroadphaseMatchesBruteForce},
+        {"Fields.TypedRoundTripAndLegacyStrings", FieldsTypedRoundTripAndLegacyStrings},
+        {"Fields.RejectMismatchAndKeepValue", FieldsRejectMismatchAndKeepValue},
+        {"SceneFormat.MigratesOldAndRejectsNewer", SceneFormatMigratesOldAndRejectsNewer},
     };
 
     bool RunTest(const TestCase& testCase)
