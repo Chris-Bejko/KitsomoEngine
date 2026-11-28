@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 #include <ctime>
+#include <process.h> // _getpid
 
 #include "Logger.h"
 
@@ -172,7 +173,9 @@ public:
             projectRoot.string() +
             "\" "
             "-DBUILD_GENERATION=" +
-            std::to_string(buildGeneration);
+            BuildTag();
+
+        RemoveStalePdbs(projectRoot);
 
         if (!RunCommand(
                 configureCmd,
@@ -239,6 +242,34 @@ public:
     }
 
 private:
+    // Names this build's debug symbols: GameScripts_<process>_<generation>.pdb.
+    // The process id keeps two programs building the same project (the editor
+    // and the project check) from fighting over one locked PDB ("C1041:
+    // cannot open program database"); the generation keeps each hot reload's
+    // PDB separate from the one the loaded DLL still uses.
+    static std::string BuildTag()
+    {
+        return std::to_string(_getpid()) + "_" + std::to_string(buildGeneration);
+    }
+
+    // Old PDBs from earlier runs pile up in build/PDB. Remove those of other
+    // processes; ones still in use (locked) simply fail to delete and stay.
+    static void RemoveStalePdbs(const std::filesystem::path &projectRoot)
+    {
+        const std::filesystem::path folder = projectRoot / "build" / "PDB";
+        const std::string mine = "GameScripts_" + std::to_string(_getpid()) + "_";
+        std::error_code ec;
+        for (const auto &entry : std::filesystem::directory_iterator(folder, ec))
+        {
+            const std::string name = entry.path().filename().string();
+            if (name.rfind("GameScripts_", 0) == 0 && name.rfind(mine, 0) != 0)
+            {
+                std::error_code ignored;
+                std::filesystem::remove(entry.path(), ignored);
+            }
+        }
+    }
+
 
     // Identifies the engine build the scripts link against ("" if unknown).
     static std::string EngineStamp(const std::string &enginePath, const std::string &configuration)

@@ -1,5 +1,7 @@
 #include "EditorApp.h"
 
+#include <fstream>
+
 #include <algorithm>
 #include <cmath>
 
@@ -139,8 +141,21 @@ void EditorApp::Render()
     window.display();
 }
 
+std::filesystem::path EditorApp::LastSceneFile() const
+{
+    return SceneManager::get().ResolveProjectPath("Generated/last_scene.txt");
+}
+
 void EditorApp::Shutdown()
 {
+    // Remember the open scene for next time (see OpenProject).
+    if (SceneManager::get().HasProjectRoot() && !SceneManager::get().GetCurrentScene().empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(LastSceneFile().parent_path(), ec);
+        std::ofstream(LastSceneFile()) << SceneManager::get().GetCurrentScene() << "\n";
+    }
+
     // Editor state first (it points at entities), then ImGui while the window
     // and GL context still exist, then the world.
     ColliderEditTool::get().End();
@@ -398,9 +413,16 @@ bool EditorApp::OpenProject(const std::string &projectPath)
     if (ProjectModuleLoader *loader = engine.GetProjectModuleLoader())
         loader->StartWatching(SceneManager::get().GetScriptsDirectory());
 
+    // The scene that was open last time (per project, per user: kept in the
+    // gitignored Generated/ folder), else the first one.
     const std::vector<std::string> scenes = SceneManager::get().GetAvailableScenes();
-    if (std::find(scenes.begin(), scenes.end(), "MainNew") != scenes.end())
-        SceneManager::get().LoadScene("MainNew", SceneLoadMode::Replace);
+    std::string lastScene;
+    {
+        std::ifstream in(LastSceneFile());
+        std::getline(in, lastScene);
+    }
+    if (!lastScene.empty() && std::find(scenes.begin(), scenes.end(), lastScene) != scenes.end())
+        SceneManager::get().LoadScene(lastScene, SceneLoadMode::Replace);
     else if (!scenes.empty())
         SceneManager::get().LoadScene(scenes.front(), SceneLoadMode::Replace);
     else

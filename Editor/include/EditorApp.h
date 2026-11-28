@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,9 @@ public:
     bool ReloadProjectScripts();
 
 private:
+    // <project>/Generated/last_scene.txt: the scene to reopen with the project.
+    std::filesystem::path LastSceneFile() const;
+
     EditorApp() = default;
 
     void OpenProject(const OpenProjectEvent &event) { OpenProject(event.projectPath); }

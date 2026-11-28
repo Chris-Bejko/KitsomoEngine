@@ -29,8 +29,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 576.9537,
-            "position.y": 341.00464,
+            "position.x": 366.6666,
+            "position.y": 243.33333,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -76,8 +76,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 576.9537,
-            "position.y": 341.00464,
+            "position.x": 366.6666,
+            "position.y": 243.33333,
             "rotation": -0.238716,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -129,8 +129,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 577.57654,
-            "position.y": 247.5787,
+            "position.x": 367.11105,
+            "position.y": 176.66666,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -176,8 +176,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 577.57654,
-            "position.y": 247.5787,
+            "position.x": 367.11105,
+            "position.y": 176.66666,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -229,11 +229,11 @@
       "components": [
         {
           "fields": {
-            "position.x": 293.52243,
-            "position.y": 129.08705,
+            "position.x": 164.41638,
+            "position.y": 92.11365,
             "rotation": 0.0,
-            "scale.x": 109.417206,
-            "scale.y": 59.417206
+            "scale.x": 1.0,
+            "scale.y": 1.0
           },
           "guid": "76b151fb-0933-4123-a8bb-d352eec58b18",
           "type": "Transform"
@@ -276,8 +276,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 623.6666,
-            "position.y": 53.81054,
+            "position.x": 399.99994,
+            "position.y": 38.39797,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -353,8 +353,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 576.9537,
-            "position.y": 177.14355,
+            "position.x": 366.6666,
+            "position.y": 126.405685,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -400,8 +400,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 576.9537,
-            "position.y": 177.14355,
+            "position.x": 366.6666,
+            "position.y": 126.405685,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -453,8 +453,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 623.6667,
-            "position.y": 54.47686,
+            "position.x": 399.99997,
+            "position.y": 38.873463,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -561,7 +561,7 @@
         {
           "fields": {
             "ColorID": "Magenta",
-            "Texture": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Textures\\square.png",
+            "Texture": "Assets/Textures/square.png",
             "renderOrder": 0
           },
           "guid": "5507e72d-f3c7-4b6c-ac8e-9c5cdf7d7e1d",
@@ -588,7 +588,7 @@
         {
           "fields": {
             "ColorID": "Magenta",
-            "Texture": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Textures\\square.png",
+            "Texture": "Assets/Textures/square.png",
             "renderOrder": 0
           },
           "guid": "8c62c7fe-bdcb-41f9-b111-a0d1653e7ce8",
@@ -653,7 +653,7 @@
         {
           "fields": {
             "ColorID": "Magenta",
-            "Texture": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Textures\\square.png",
+            "Texture": "Assets/Textures/square.png",
             "renderOrder": 0
           },
           "guid": "3926b45a-f729-4274-adbe-1bea51c3ad2f",
@@ -680,7 +680,7 @@
         {
           "fields": {
             "ColorID": "Magenta",
-            "Texture": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Textures\\square.png",
+            "Texture": "Assets/Textures/square.png",
             "renderOrder": 0
           },
           "guid": "b15818af-1928-45fc-98ec-dd0259dc5ad4",
@@ -761,12 +761,12 @@
               "component": "0697fdf5-ce48-4303-b625-c6212fd6f7e7",
               "entity": "0d6607ed-1435-48f5-9c5a-1dbefee638ba"
             },
-            "bulletPrefab": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Prefabs\\Bullet.prefab",
+            "bulletPrefab": "Assets/Prefabs/Bullet.prefab",
             "cooldown": 0.5,
-            "floorTouchSound": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Audio/powerUp.wav",
+            "floorTouchSound": "Assets/Audio/powerUp.wav",
             "lastColorString": "",
             "moveSpeed": 350.0,
-            "shootSound": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Audio/explosion.wav"
+            "shootSound": "Assets/Audio/explosion.wav"
           },
           "guid": "032ea708-4efb-45b6-a06b-02f7b0b890d4",
           "type": "Player"
@@ -796,7 +796,7 @@
         {
           "fields": {
             "ColorID": "Red",
-            "Texture": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Textures\\triangle.png",
+            "Texture": "Assets/Textures/triangle.png",
             "renderOrder": 0
           },
           "guid": "0697fdf5-ce48-4303-b625-c6212fd6f7e7",
@@ -896,8 +896,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 35.08318,
-            "position.y": 153.48611,
+            "position.x": -20.000145,
+            "position.y": 109.52426,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -959,7 +959,7 @@
               "component": "968f3aff-082c-40eb-b7ba-697b2e1084db",
               "entity": "c654de34-f964-48af-8341-8dcea5cd045c"
             },
-            "enemyPrefab": "C:\\Users\\kitso\\Documents\\CPP Game\\CPP PRoject\\ECSEngine\\Projects\\Color Bullets\\Assets\\Prefabs\\Enemy.prefab",
+            "enemyPrefab": "Assets/Prefabs/Enemy.prefab",
             "player": "0d6607ed-1435-48f5-9c5a-1dbefee638ba",
             "spawnInterval": 3.0
           },
@@ -993,8 +993,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 957.50867,
-            "position.y": 515.76385,
+            "position.x": 638.2223,
+            "position.y": 368.03766,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0

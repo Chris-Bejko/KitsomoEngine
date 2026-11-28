@@ -17,7 +17,12 @@ enum class LogLevel
     Info,
     Warning,
     Error,
-    Debug
+    Debug,
+    // Engine internals (each step of opening a project, every component
+    // registered or spawned, every asset loaded). Hidden unless
+    // SetTraceEnabled(true) or the KITSOMO_TRACE environment variable is set,
+    // so the console shows what matters. Debug stays visible: scripts use it.
+    Trace
 };
 
 class Logger
@@ -40,6 +45,9 @@ public:
         Print(level, oss.str());
     }
 
+    void SetTraceEnabled(bool value) { traceEnabled = value; }
+    bool IsTraceEnabled() const { return traceEnabled; }
+
     void SetLogToFile(bool value, std::string filename = "log.txt")
     {
         logToFile = value;
@@ -50,9 +58,20 @@ public:
 private:
     Logger() = default;
     bool logToFile = false;
+    bool traceEnabled = TraceFromEnvironment();
     std::ofstream fileStream;
     LogCallback callback;
     std::recursive_mutex mutex;
+
+    static bool TraceFromEnvironment()
+    {
+        char *value = nullptr;
+        size_t length = 0;
+        const bool set = _dupenv_s(&value, &length, "KITSOMO_TRACE") == 0 && value != nullptr && value[0] != '\0' &&
+                         value[0] != '0';
+        free(value);
+        return set;
+    }
 
     std::string GetPrefix(LogLevel level)
     {
@@ -62,6 +81,7 @@ private:
         case LogLevel::Warning: return "[WARNING] ";
         case LogLevel::Error:   return "[ERROR]   ";
         case LogLevel::Debug:   return "[DEBUG]   ";
+        case LogLevel::Trace:   return "[TRACE]   ";
         default:                return "[LOG]     ";
         }
     }
@@ -87,6 +107,7 @@ private:
         case LogLevel::Warning: SetConsoleTextAttribute(hConsole, 14); break;
         case LogLevel::Error:   SetConsoleTextAttribute(hConsole, 12); break;
         case LogLevel::Debug:   SetConsoleTextAttribute(hConsole, 11); break;
+        case LogLevel::Trace:   SetConsoleTextAttribute(hConsole, 8); break;
         }
 #endif
     }
@@ -100,6 +121,8 @@ private:
 
     void Print(LogLevel level, const std::string& message)
     {
+        if (level == LogLevel::Trace && !traceEnabled)
+            return;
         std::string output = "[" + GetTimestamp() + "] " + GetPrefix(level) + message;
         // Serializes stdout/file writes. The callback (editor console) is still
         // not thread-safe to *read*, so other threads should queue messages for
@@ -120,3 +143,5 @@ private:
 #define LOG_WARNING(...) Logger::get().Log(LogLevel::Warning, __VA_ARGS__)
 #define LOG_ERROR(...)   Logger::get().Log(LogLevel::Error,   __VA_ARGS__)
 #define LOG_DEBUG(...)   Logger::get().Log(LogLevel::Debug,   __VA_ARGS__)
+// Engine internals; hidden by default (see LogLevel::Trace).
+#define LOG_TRACE(...)   Logger::get().Log(LogLevel::Trace,   __VA_ARGS__)

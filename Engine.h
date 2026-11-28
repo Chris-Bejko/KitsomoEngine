@@ -138,6 +138,9 @@ public:
     Entity *SpawnPrefab(const std::string &prefabName, Vector2F position);
 
     std::vector<SerializedEntity> ParseFile(const std::string &fileName);
+    // Same, but tells "could not read the file" (false, logged) apart from a
+    // file that simply has no entities (true, empty list): an empty scene.
+    bool TryParseFile(const std::string &fileName, std::vector<SerializedEntity> &entities);
     // Creates the entities and returns them (in input order).
     std::vector<Entity *> SpawnEntities(const std::vector<SerializedEntity> &entities);
     // The live scene as data (what Save() writes), for in-memory snapshots.

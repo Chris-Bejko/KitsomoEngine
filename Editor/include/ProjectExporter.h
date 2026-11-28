@@ -10,7 +10,8 @@ public:
     {
         std::string gameName = "Game";
         std::string executableName = "Game";
-        std::string startupScene = "MainNew";
+        // Scene name (in Assets/Scenes, without ".scene"). Required.
+        std::string startupScene;
 
         std::filesystem::path outputDirectory;
 

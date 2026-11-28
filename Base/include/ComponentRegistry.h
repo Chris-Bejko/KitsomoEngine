@@ -166,7 +166,7 @@ public:
 
     bool RegisterExternal(const std::string &name, bool allowsMultiple, ComponentAddDefaultFn addDefault, ComponentApplySerializedFn factory)
     {
-        LOG_INFO("RegisterExternal: ", name.c_str());
+        LOG_TRACE("RegisterExternal: ", name.c_str());
 
         if (name.empty() || addDefault == nullptr || factory == nullptr)
         {
@@ -204,9 +204,9 @@ public:
 
         insertionOrder.push_back(name);
 
-        LOG_INFO("RegisterExternal SUCCESS: ", name.c_str());
+        LOG_TRACE("RegisterExternal SUCCESS: ", name.c_str());
 
-        LOG_INFO("Descriptor count now: ", std::to_string(descriptors.size()).c_str());
+        LOG_TRACE("Descriptor count now: ", std::to_string(descriptors.size()).c_str());
 
         return true;
     }

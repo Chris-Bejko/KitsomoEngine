@@ -402,14 +402,15 @@ bool Engine::Load(std::string fileName)
 
 	this->loading = true;
 
-	auto entities = ParseFile(path.string());
-
-	if (entities.empty())
+	// An empty scene (a new one, or one you cleared) is a valid scene; only a
+	// file that can't be read fails. (Both used to fail.)
+	std::vector<SerializedEntity> entities;
+	if (!TryParseFile(path.string(), entities))
 	{
 		this->loading = false;
 
 		LOG_ERROR(
-			"Scene contains no entities or failed to parse: ",
+			"Could not load scene: ",
 			path.string().c_str());
 
 		return false;
@@ -561,21 +562,21 @@ void Engine::RegisterComponents()
 	componentRegistry.clear();
 	for (const auto &entry : ComponentRegistry::get().GetAll())
 	{
-		LOG_INFO("Registering component: ", entry.first.c_str());
+		LOG_TRACE("Registering component: ", entry.first.c_str());
 		componentRegistry[entry.first] = entry.second.factory;
 	}
 }
 
 bool Engine::OpenProject(const std::string &projectPath)
 {
-	LOG_INFO(
+	LOG_TRACE(
 		"OPEN PROJECT 1: BEGIN: ",
 		projectPath);
 
 	if (!projectModuleLoader)
 	{
 		LOG_ERROR(
-			"OPEN PROJECT ERROR: projectModuleLoader is null");
+			"Opening project failed: projectModuleLoader is null");
 
 		return false;
 	}
@@ -585,63 +586,63 @@ bool Engine::OpenProject(const std::string &projectPath)
 	// ------------------------------------------------------------
 	if (projectModuleLoader->HasLoadedModule())
 	{
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 2: Existing project module detected");
 
 		projectModuleLoader->StopWatching();
 
 		if (manager != nullptr)
 		{
-			LOG_INFO(
+			LOG_TRACE(
 				"OPEN PROJECT 3: Destroying existing entities");
 
 			manager->DestroyAllEntities();
 		}
 
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 4: Unregistering old project components");
 
 		ComponentRegistry::get()
 			.UnregisterProjectComponents();
 
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 5: Unloading old project DLL");
 
 		projectModuleLoader->UnloadProjectModule();
 
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 6: Re-registering engine components");
 
 		RegisterComponents();
 	}
 	else
 	{
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 2: No existing project module");
 	}
 
 	// ------------------------------------------------------------
 	// Open project through SceneManager
 	// ------------------------------------------------------------
-	LOG_INFO(
+	LOG_TRACE(
 		"OPEN PROJECT 7: Calling SceneManager::OpenProject");
 
 	if (!SceneManager::get().OpenProject(projectPath))
 	{
 		LOG_ERROR(
-			"OPEN PROJECT ERROR: SceneManager::OpenProject FAILED");
+			"Opening project failed: SceneManager::OpenProject FAILED");
 
 		EventSystem::get().Fire(ProjectLoadFailedEvent{});
 		return false;
 	}
 
-	LOG_INFO(
+	LOG_TRACE(
 		"OPEN PROJECT 8: SceneManager project opened");
 
 	const auto projectRoot =
 		SceneManager::get().GetProjectRootPath();
 
-	LOG_INFO(
+	LOG_TRACE(
 		"OPEN PROJECT 9: Resolved project root: ",
 		projectRoot.string());
 
@@ -658,7 +659,7 @@ bool Engine::OpenProject(const std::string &projectPath)
 
 	if (IsEditorApp())
 	{
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 10: Editor mode - building project DLL");
 
 		moduleLoaded =
@@ -668,18 +669,18 @@ bool Engine::OpenProject(const std::string &projectPath)
 		if (!moduleLoaded)
 		{
 			LOG_ERROR(
-				"OPEN PROJECT ERROR: LoadProjectModule FAILED");
+				"Opening project failed: LoadProjectModule FAILED");
 
 			EventSystem::get().Fire(ProjectLoadFailedEvent{});
 			return false;
 		}
 
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 11: Project DLL built and loaded");
 	}
 	else
 	{
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 10: Runtime mode - loading existing DLL");
 
 		moduleLoaded =
@@ -689,32 +690,31 @@ bool Engine::OpenProject(const std::string &projectPath)
 		if (!moduleLoaded)
 		{
 			LOG_ERROR(
-				"OPEN PROJECT ERROR: LoadCompiledProjectModule FAILED");
+				"Opening project failed: LoadCompiledProjectModule FAILED");
 
 			EventSystem::get().Fire(ProjectLoadFailedEvent{});
 			return false;
 		}
 
-		LOG_INFO(
+		LOG_TRACE(
 			"OPEN PROJECT 11: Existing project DLL loaded");
 	}
 
 	// ------------------------------------------------------------
 	// Register components exposed by project DLL
 	// ------------------------------------------------------------
-	LOG_INFO(
+	LOG_TRACE(
 		"OPEN PROJECT 12: Calling RegisterComponents");
 
 	RegisterComponents();
 
-	LOG_INFO(
+	LOG_TRACE(
 		"OPEN PROJECT 13: RegisterComponents finished");
 
 	// The editor then starts the script watcher and opens a scene
 	// (EditorApp::OpenProject); the runtime loads its startup scene.
 
-	LOG_INFO(
-		"OPEN PROJECT 18: SUCCESS");
+	LOG_INFO("Opened project '", projectRoot.filename().string(), "'");
 
 	EventSystem::get().Fire(ProjectLoadSuccessEvent{});
 
@@ -862,13 +862,20 @@ static std::string StringOrEmpty(const json &object, const char *key)
 std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 {
 	std::vector<SerializedEntity> entities;
+	TryParseFile(fileName, entities);
+	return entities;
+}
+
+bool Engine::TryParseFile(const std::string &fileName, std::vector<SerializedEntity> &entities)
+{
+	entities.clear();
 
 	std::ifstream file(fileName);
 
 	if (!file.is_open())
 	{
 		LOG_ERROR("Failed to open: ", fileName.c_str());
-		return entities;
+		return false;
 	}
 
 	json root;
@@ -880,7 +887,7 @@ std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 	catch (const json::exception &e)
 	{
 		LOG_ERROR("JSON parse error: ", e.what());
-		return entities;
+		return false;
 	}
 
 	// Upgrade older formats to the current one; refuse unknown/newer files
@@ -890,7 +897,7 @@ std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 	if (!SceneFormat::Migrate(root, migrationError))
 	{
 		LOG_ERROR("Cannot load ", fileName.c_str(), ": ", migrationError);
-		return entities;
+		return false;
 	}
 	if (fileVersion < SceneFormat::kCurrentVersion)
 	{
@@ -942,9 +949,10 @@ std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 		// e.g. "name" is a number. Load nothing rather than a partial scene.
 		LOG_ERROR("Malformed scene data in ", fileName.c_str(), ": ", e.what());
 		entities.clear();
+		return false;
 	}
 
-	return entities;
+	return true;
 }
 
 std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> &entities)
@@ -970,7 +978,7 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 
 			if (it != componentRegistry.end())
 			{
-				LOG_DEBUG("Spawning component: ", c.GetType().c_str());
+				LOG_TRACE("Spawning component: ", c.GetType().c_str());
 
 				it->second(ent, c);
 			}
@@ -1051,7 +1059,7 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 		if (parent)
 		{
 			created[i]->SetParent(parent);
-			LOG_DEBUG("Parented '", created[i]->GetName().c_str(), "' to '", parent->GetName().c_str(), "'");
+			LOG_TRACE("Parented '", created[i]->GetName().c_str(), "' to '", parent->GetName().c_str(), "'");
 		}
 	}
 

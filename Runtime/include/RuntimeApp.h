@@ -14,7 +14,7 @@ public:
     struct Config
     {
         std::string windowTitle = "Game";
-        std::string startupScene = "MainNew";
+        std::string startupScene; // set by the exporter's generated main()
 
         // Where Assets/ and build/Debug/GameScripts.dll are. A relative path is
         // resolved against the executable's folder (see useExecutableFolder).

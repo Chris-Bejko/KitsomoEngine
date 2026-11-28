@@ -20,7 +20,8 @@ private:
     // Filled in on Open(): <project>/Export. (Used to be "Build", which on
     // Windows is the engine's own build folder; exporting wiped it.)
     std::string outputDirectory;
-    std::string startupScene = "MainNew";
+    // Chosen from the project's scenes; defaults to the open scene (Open()).
+    std::string startupScene;
 
     char gameNameBuffer[256]{};
     char executableNameBuffer[256]{};

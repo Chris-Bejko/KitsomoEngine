@@ -9,7 +9,7 @@ void SceneManager::Init()
 {
     if (!HasProjectRoot())
     {
-        LOG_INFO("SceneManager initialized without an active project");
+        LOG_TRACE("SceneManager initialized without an active project");
         return;
     }
 
@@ -139,7 +139,7 @@ bool SceneManager::OpenProject(const std::string& path)
     SetProjectRoot(root.string());
     currentScene.clear();
     loadedScenes.clear();
-    LOG_INFO("Opened project: ", root.string().c_str());
+    LOG_TRACE("Opened project: ", root.string().c_str());
     return true;
 }
 

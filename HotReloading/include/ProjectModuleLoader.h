@@ -25,6 +25,8 @@ public:
     bool HasLoadedModule() const;
     const std::vector<std::string> &GetLoadedComponentNames() const;
     void RegisterLoadedComponent(const std::string &name);
+    // One line: "Loaded scripts: N components (A, B, ...)".
+    void LogLoadedScripts() const;
     bool LoadCompiledProjectModule(const std::filesystem::path& projectRoot);
 
     // Result of the last script build. (ScriptCompiler's state is header-

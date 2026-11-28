@@ -110,6 +110,17 @@ bool ProjectExporter::Export(
         // We use the existing project build.
         // --------------------------------------------------------
 
+        {
+            const std::filesystem::path scene =
+                absoluteProjectRoot / "Assets" / "Scenes" / (settings.startupScene + ".scene");
+            if (settings.startupScene.empty() || !std::filesystem::exists(scene))
+            {
+                LOG_ERROR("Export needs a startup scene that exists in Assets/Scenes (got '",
+                          settings.startupScene, "')");
+                return false;
+            }
+        }
+
         if (settings.configuration != "Debug" && settings.configuration != "Release")
         {
             LOG_ERROR("Unknown export configuration '", settings.configuration, "' (use Debug or Release)");

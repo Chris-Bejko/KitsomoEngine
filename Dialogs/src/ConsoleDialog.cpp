@@ -16,6 +16,8 @@ namespace
 			return ImVec4(1.0f, 0.3f, 0.3f, 1.0f);
 		case LogLevel::Debug:
 			return ImVec4(0.4f, 0.85f, 1.0f, 1.0f);
+		case LogLevel::Trace:
+			return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 		default:
 			return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
 		}

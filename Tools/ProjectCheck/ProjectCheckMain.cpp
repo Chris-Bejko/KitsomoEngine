@@ -31,6 +31,9 @@
 #include "ComponentRefField.h"
 #include "ComponentRegistry.h"
 #include "EntityRefField.h"
+#include "MoveEntityCommand.h"
+#include "ScaleEntityCommand.h"
+#include "UIRect.h"
 #include "AssetReference.h"
 #include "Handle.h"
 #include "SerializableScript.h"
@@ -485,6 +488,68 @@ namespace
         return result;
     }
 
+    // ---- engine self-test: move/scale commands (gizmo + undo) ---------------
+    //
+    // UI elements are moved/resized through their UIRect (anchor offset, size),
+    // everything else through its Transform. Execute and Undo must both land
+    // there and leave the other untouched.
+    FileResult CheckEditorCommands()
+    {
+        FileResult result;
+        result.label = "engine move/scale commands (UI and world)";
+        auto fail = [&](const std::string &what) { result.failures.push_back(what); };
+
+        ClearScene();
+        Engine &engine = Engine::get();
+
+        Entity *world = new Entity("command-test-world");
+        engine.Spawn(world);
+        engine.GetManager()->ValidateAdded();
+        world->transform->position = Vector2F(1, 2);
+        world->transform->scale = Vector2F(1, 1);
+
+        MoveEntityCommand move(world, Vector2F(1, 2), Vector2F(10, 20));
+        ScaleEntityCommand scale(world, Vector2F(1, 1), Vector2F(2, 3));
+        move.Execute();
+        scale.Execute();
+        if (world->transform->position != Vector2F(10, 20) || world->transform->scale != Vector2F(2, 3))
+            fail("world entity: Execute did not move/scale the Transform");
+        move.Undo();
+        scale.Undo();
+        if (world->transform->position != Vector2F(1, 2) || world->transform->scale != Vector2F(1, 1))
+            fail("world entity: Undo did not restore the Transform");
+
+        // A UI element: use the project's UIButton prefab if it has one.
+        const fs::path uiPrefab = SceneManager::get().GetPrefabDirectory() / "UIButton.prefab";
+        Entity *ui = fs::exists(uiPrefab) ? engine.SpawnPrefab(uiPrefab.string(), Vector2F(0, 0)) : nullptr;
+        if (ui && ui->HasComponent<UIRect>())
+        {
+            engine.GetManager()->ValidateAdded();
+            UIRect &rect = ui->GetComponent<UIRect>();
+            const Vector2F offset = rect.anchorOffset, size = rect.sizeDelta, transformScale = ui->transform->scale;
+
+            MoveEntityCommand uiMove(ui, offset, offset + Vector2F(5, 6));
+            ScaleEntityCommand uiScale(ui, size, Vector2F(321, 123));
+            uiMove.Execute();
+            uiScale.Execute();
+            if (rect.anchorOffset != offset + Vector2F(5, 6) || rect.sizeDelta != Vector2F(321, 123))
+                fail("UI element: Execute did not move/resize the UIRect");
+            if (ui->transform->scale != transformScale)
+                fail("UI element: resizing changed Transform.scale (the rect size leaked into it)");
+            uiMove.Undo();
+            uiScale.Undo();
+            if (rect.anchorOffset != offset || rect.sizeDelta != size)
+                fail("UI element: Undo did not restore the UIRect");
+        }
+        else
+        {
+            result.notes.push_back("no UIButton prefab with a UIRect; UI part skipped");
+        }
+
+        ClearScene();
+        return result;
+    }
+
     void CollectLog(FileResult &result, const std::string &phase)
     {
         for (const auto &e : g_log.errors)
@@ -849,19 +914,25 @@ namespace
 
 int main(int argc, char *argv[])
 {
-    // Optional: --export <dir> [--debug] also runs the real exporter (build,
-    // copy, generate, configure, build) into <dir>, then runs the game.
-    // Release by default (what users ship); --debug exports a Debug build.
+    // Options (after <projectRoot>, any order):
+    //   --export <dir>  also run the real exporter (build, copy, generate,
+    //                   configure, build) into <dir>, then run the game.
+    //                   Release by default (what users ship);
+    //   --debug         ... export a Debug build instead.
     std::string exportDir;
     std::string exportConfiguration = "Release";
-    if ((argc == 4 || argc == 5) && std::string(argv[2]) == "--export" &&
-        (argc == 4 || std::string(argv[4]) == "--debug"))
+    bool badArguments = argc < 2;
+    for (int i = 2; i < argc; ++i)
     {
-        exportDir = argv[3];
-        if (argc == 5)
+        const std::string arg = argv[i];
+        if (arg == "--export" && i + 1 < argc)
+            exportDir = argv[++i];
+        else if (arg == "--debug")
             exportConfiguration = "Debug";
+        else
+            badArguments = true;
     }
-    else if (argc != 2)
+    if (badArguments || (exportConfiguration == "Debug" && exportDir.empty()))
     {
         std::cerr << "usage: ECSEngineProjectCheck <projectRoot> [--export <dir> [--debug]]   (run from the engine root)\n";
         return 2;
@@ -923,6 +994,16 @@ int main(int argc, char *argv[])
             results.push_back({"engine reference fields (Handle<T>, lists)", {std::string("threw: ") + e.what()}, {}});
         }
 
+        try
+        {
+            results.push_back(CheckEditorCommands());
+        }
+        catch (const std::exception &e)
+        {
+            ClearScene();
+            results.push_back({"engine move/scale commands (UI and world)", {std::string("threw: ") + e.what()}, {}});
+        }
+
         if (!exportDir.empty())
         {
             FileResult exported;
@@ -930,6 +1011,8 @@ int main(int argc, char *argv[])
             ProjectExporter::Settings settings;
             settings.gameName = "Check Game";
             settings.executableName = "Check Game"; // contains a space on purpose
+            const std::vector<std::string> scenes = SceneManager::get().GetAvailableScenes();
+            settings.startupScene = scenes.empty() ? std::string() : scenes.front();
             settings.outputDirectory = fs::absolute(exportDir);
             settings.configuration = exportConfiguration;
             g_log.Clear();

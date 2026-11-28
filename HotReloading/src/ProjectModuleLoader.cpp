@@ -18,7 +18,7 @@ namespace
 
     void RegisterProjectComponentFromModule(const char *name, bool allowsMultiple, ComponentAddDefaultFn addDefault, ComponentApplySerializedFn factory)
     {
-        LOG_INFO(
+        LOG_TRACE(
             "DLL requested registration: ",
             name ? name : "<null>");
 
@@ -31,7 +31,7 @@ namespace
 
         const bool registered = ComponentRegistry::get().RegisterExternal(name, allowsMultiple, addDefault, factory);
 
-        LOG_INFO("RegisterExternal result for ", name, ": ", registered ? "SUCCESS" : "FAILED");
+        LOG_TRACE("RegisterExternal result for ", name, ": ", registered ? "SUCCESS" : "FAILED");
 
         if (registered)
         {
@@ -85,7 +85,7 @@ bool ProjectModuleLoader::LoadProjectModule(const std::filesystem::path &project
 // ============================================================
 bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path &projectRoot)
 {
-    LOG_INFO("DLL 1: LoadCompiledProjectModule BEGIN");
+    LOG_TRACE("DLL 1: LoadCompiledProjectModule BEGIN");
 
     // An exported game keeps GameScripts.dll next to the executable; a project
     // has it in build/<configuration> (this engine DLL's configuration, since
@@ -99,7 +99,7 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
     if (!std::filesystem::exists(sourceDll))
         sourceDll = projectRoot / "build" / configuration / "GameScripts.dll";
 
-    LOG_INFO("DLL 2: DLL path = ", sourceDll.string().c_str());
+    LOG_TRACE("DLL 2: DLL path = ", sourceDll.string().c_str());
 
     if (!std::filesystem::exists(sourceDll))
     {
@@ -108,7 +108,7 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
         return false;
     }
 
-    LOG_INFO("DLL 4: Calling LoadLibrary");
+    LOG_TRACE("DLL 4: Calling LoadLibrary");
 
     HMODULE loadedModule = LoadLibraryA(sourceDll.string().c_str());
 
@@ -121,7 +121,7 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
         return false;
     }
 
-    LOG_INFO("DLL 6: LoadLibrary SUCCESS");
+    LOG_TRACE("DLL 6: LoadLibrary SUCCESS");
 
     auto registerFn = reinterpret_cast<RegisterProjectComponentsExport>(GetProcAddress(loadedModule, "RegisterProjectComponents"));
 
@@ -136,14 +136,14 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
         return false;
     }
 
-    LOG_INFO("DLL 8: RegisterProjectComponents found");
+    LOG_TRACE("DLL 8: RegisterProjectComponents found");
 
     moduleHandle = loadedModule;
     loadedDllPath = sourceDll;
 
     loadedComponentNames.clear();
 
-    LOG_INFO("DLL 9: Calling RegisterProjectComponents");
+    LOG_TRACE("DLL 9: Calling RegisterProjectComponents");
 
     g_activeModuleLoader = this;
 
@@ -152,7 +152,9 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
 
     g_activeModuleLoader = nullptr;
 
-    LOG_INFO("DLL 10: RegisterProjectComponents returned");
+    LogLoadedScripts();
+
+    LOG_TRACE("DLL 10: RegisterProjectComponents returned");
 
     return true;
 }
@@ -277,7 +279,7 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
         return false;
     }
 
-    LOG_INFO("Loading live project module: ", liveDll.string().c_str());
+    LOG_TRACE("Loading live project module: ", liveDll.string().c_str());
 
     // --------------------------------------------------------
     // Load DLL
@@ -333,7 +335,9 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
 
     g_activeModuleLoader = nullptr;
 
-    LOG_INFO(
+    LogLoadedScripts();
+
+    LOG_TRACE(
         "Project module loaded successfully.");
 
     return true;
@@ -483,4 +487,12 @@ bool ProjectModuleLoader::BuildProjectModule(const std::filesystem::path &projec
 void ProjectModuleLoader::RegisterLoadedComponent(const std::string &name)
 {
     loadedComponentNames.push_back(name);
+}
+void ProjectModuleLoader::LogLoadedScripts() const
+{
+    std::string names;
+    for (const std::string &name : loadedComponentNames)
+        names += (names.empty() ? "" : ", ") + name;
+    LOG_INFO("Loaded scripts: ", loadedComponentNames.size(), " component", loadedComponentNames.size() == 1 ? "" : "s",
+             names.empty() ? std::string() : " (" + names + ")");
 }
