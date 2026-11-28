@@ -178,6 +178,7 @@ public:
 	void Draw();
 
 	void Update(float dt);
+	void LateUpdate(float dt);
 
 	void UpdateEngine(float dt);
 

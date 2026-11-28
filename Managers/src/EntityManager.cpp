@@ -72,6 +72,20 @@ void EntityManager::update(float dt)
 	ValidateRemoved();
 }
 
+void EntityManager::lateUpdate(float dt)
+{
+	ValidateAdded();
+	for (size_t i = 0; i < entities.size(); ++i)
+	{
+		if (!entities[i] || entities[i]->IsPendingDestroy())
+			continue;
+		if (!entities[i]->IsActiveInHierarchy())
+			continue;
+		entities[i]->LateUpdate(dt);
+	}
+	ValidateRemoved();
+}
+
 void EntityManager::fixedUpdate(float fixedDt)
 {
 	ValidateAdded();

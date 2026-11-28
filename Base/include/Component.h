@@ -37,6 +37,11 @@ public:
 	virtual void draw() {}
 	virtual void update(float dt) {}
 
+	// Called after every entity's update() this frame. For things that
+	// follow other objects (cameras): by now everything has moved, so they
+	// see this frame's positions whatever order the entities are in.
+	virtual void lateUpdate(float dt) {}
+
 	// Physics tick: called at a fixed rate (Engine::GetFixedDeltaTime(), 60 Hz)
 	// zero or more times per frame, before update(). Put anything that must be
 	// frame-rate independent here (forces, velocities, physics movement).

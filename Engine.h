@@ -75,7 +75,7 @@ public:
     float GetDt() { return dt; }
 
     // One gameplay frame: N fixed steps (fixedUpdate + collisions), then the
-    // variable update. Used by editor play mode and the runtime.
+    // variable update, then lateUpdate. Used by editor play mode and the runtime.
     void StepGameplay(float frameDt);
 
     void DrawWorld();

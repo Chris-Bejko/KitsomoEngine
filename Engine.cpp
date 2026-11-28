@@ -96,6 +96,10 @@ sf::Time Engine::TickClock()
 	sf::Time elapsed = deltaClock.restart();
 	if (elapsed.asSeconds() <= 0.f)
 		elapsed = sf::seconds(1.f / 60.f);
+	// After a hitch (hot reload, dragging the window, a breakpoint), don't
+	// move everything by the whole stall in one frame.
+	if (elapsed.asSeconds() > 0.25f)
+		elapsed = sf::seconds(0.25f);
 	dt = elapsed.asSeconds();
 	Timedelta::deltaTime = dt;
 	return elapsed;
@@ -170,6 +174,7 @@ void Engine::StepGameplay(float frameDt)
 	}
 
 	manager->update(frameDt);
+	manager->lateUpdate(frameDt);
 }
 
 void Engine::SetFixedDeltaTime(float seconds)

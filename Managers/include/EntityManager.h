@@ -17,6 +17,7 @@ public:
 	void draw();
 	void updateEngine(float dt);
 	void update(float dt);
+	void lateUpdate(float dt);
 	void fixedUpdate(float fixedDt);
 	void refresh();
 	void Awake();

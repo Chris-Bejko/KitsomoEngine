@@ -206,6 +206,15 @@ void Entity::Update(float dt)
 	}
 }
 
+void Entity::LateUpdate(float dt)
+{
+	ValidateAddedComponents();
+	for (auto &comp : components)
+	{
+		comp->lateUpdate(dt);
+	}
+}
+
 void Entity::FixedUpdate(float fixedDt)
 {
 	ValidateAddedComponents();

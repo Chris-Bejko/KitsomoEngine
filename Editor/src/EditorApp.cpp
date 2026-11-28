@@ -94,6 +94,10 @@ void EditorApp::Update()
     ProcessHotReloading();
     engine.ProcessDestroyQueue();
 
+    // Measure this frame first, then simulate with it. (Ticking at the end
+    // made gameplay move by the PREVIOUS frame's duration, which shows as
+    // jitter whenever frame times vary.)
+    const sf::Time frameTime = engine.TickClock();
     const float dt = engine.GetDt();
     if (playState == PlayState::Playing)
     {
@@ -109,7 +113,6 @@ void EditorApp::Update()
         GizmoSystem::get().Update(dt);
     }
 
-    const sf::Time frameTime = engine.TickClock();
     ImguiHandler::get().Update(frameTime);
     DialogManager::get().Update();
     engine.ProcessDestroyQueue();
