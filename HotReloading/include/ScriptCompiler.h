@@ -19,7 +19,9 @@ public:
     inline static std::string enginePath = "";
     inline static int buildGeneration = 0;
 
-    static bool GenerateAndCompile(const std::string& projectPath)
+    // Builds <project>/build/<configuration>/GameScripts.dll ("Debug" for the
+    // editor; the exporter also builds "Release").
+    static bool GenerateAndCompile(const std::string& projectPath, const std::string& configuration = "Debug")
     {
         const std::string resolvedEnginePath = GetEnginePath();
 
@@ -189,8 +191,11 @@ public:
         // and vtables. Incremental builds don't always catch that, so whenever
         // the engine DLL differs from the one the scripts were last built
         // against, rebuild them from clean.
-        const std::filesystem::path stampFile = projectRoot / "build" / "engine_stamp.txt";
-        const std::string engineStamp = EngineStamp(resolvedEnginePath);
+        // One stamp per configuration: Debug and Release scripts link different
+        // engine DLLs (build/Debug vs build/Release).
+        const std::filesystem::path stampFile =
+            projectRoot / "build" / (configuration == "Debug" ? std::string("engine_stamp.txt") : "engine_stamp_" + configuration + ".txt");
+        const std::string engineStamp = EngineStamp(resolvedEnginePath, configuration);
         std::string previousStamp;
         {
             std::ifstream in(stampFile);
@@ -203,7 +208,7 @@ public:
             (projectRoot / "build").string() +
             "\" "
             "--target GameScripts "
-            "--config Debug";
+            "--config " + configuration;
         if (engineChanged)
             buildCmd += " --clean-first";
 
@@ -236,10 +241,10 @@ public:
 private:
 
     // Identifies the engine build the scripts link against ("" if unknown).
-    static std::string EngineStamp(const std::string &enginePath)
+    static std::string EngineStamp(const std::string &enginePath, const std::string &configuration)
     {
         std::error_code ec;
-        const std::filesystem::path dll = std::filesystem::path(enginePath) / "build" / "Debug" / "ECSEngineCore.dll";
+        const std::filesystem::path dll = std::filesystem::path(enginePath) / "build" / configuration / "ECSEngineCore.dll";
         const auto size = std::filesystem::file_size(dll, ec);
         if (ec)
             return "";

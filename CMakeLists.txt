@@ -49,18 +49,6 @@ set(IMGUI_SOURCES
     imgui/imgui-SFML.cpp
 )
 
-# Editor files that live in otherwise-core folders.
-set(EDITOR_FILES_IN_CORE_FOLDERS
-    ${CMAKE_CURRENT_SOURCE_DIR}/Managers/src/ConsoleManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Managers/src/DialogManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Managers/src/StatusManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Systems/src/GizmoSystem.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Tools/src/ProjectExporter.cpp
-)
-foreach(list_name MANAGER_SOURCES SYSTEM_SOURCES TOOL_SOURCES)
-    list(REMOVE_ITEM ${list_name} ${EDITOR_FILES_IN_CORE_FOLDERS})
-endforeach()
-
 set(CORE_SOURCES
     Engine.cpp
     ${BASE_SOURCES}
@@ -77,8 +65,6 @@ set(CORE_SOURCES
 )
 
 set(EDITOR_SOURCES
-    imguiHandler.cpp
-    ${EDITOR_FILES_IN_CORE_FOLDERS}
     ${DIALOG_SOURCES}
     ${EDITOR_TOOL_SOURCES}
     ${PROJECT_EXPLORER_SOURCES}
@@ -145,12 +131,14 @@ if(ECSEngine_ENABLE_RUNTIME)
 
     target_link_directories(ECSEngineCore PUBLIC "${CMAKE_SOURCE_DIR}/lib")
 
-    # Link dynamic SFML libs (no -s suffix = dynamic, -d = debug)
+    # Link dynamic SFML libs (no -s suffix = dynamic; -d = debug, used by the
+    # Debug configuration only, so Release builds link release SFML).
+    set(SFML_SUFFIX "$<$<CONFIG:Debug>:-d>")
     target_link_libraries(ECSEngineCore PUBLIC
-        sfml-graphics-d
-        sfml-window-d
-        sfml-system-d
-        sfml-audio-d
+        sfml-graphics${SFML_SUFFIX}
+        sfml-window${SFML_SUFFIX}
+        sfml-system${SFML_SUFFIX}
+        sfml-audio${SFML_SUFFIX}
         opengl32
         winmm
         gdi32
@@ -163,6 +151,8 @@ if(BUILD_TESTING)
     add_executable(ECSEngineUnitTests
         Tests/TestSuite.cpp
         Base/src/ComponentTypeRegistry.cpp
+        Base/src/Component.cpp
+        Base/src/ObjectRegistry.cpp
         DataClasses/src/AssetReference.cpp
         DataClasses/src/Prefab.cpp
         Systems/src/EventSystem.cpp
@@ -178,6 +168,7 @@ if(BUILD_TESTING)
         Serialization/include/
         Systems/include/
         Tools/include/
+        Editor/include/
         Collision/
         include/
     )
@@ -214,6 +205,7 @@ if(BUILD_TESTING)
     add_engine_unit_test(SceneFormat.MigratesOldAndRejectsNewer)
     add_engine_unit_test(Export.RefusesEngineAndProjectFolders)
     add_engine_unit_test(Export.OnlyClearsExportFolders)
+    add_engine_unit_test(Handle.ReadsNullOnceTheObjectIsDestroyed)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)
@@ -229,10 +221,10 @@ if(ECSEngine_ENABLE_RUNTIME)
     foreach(exe_target ECSEngine ECSEngineProjectCheck)
         add_custom_command(TARGET ${exe_target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${SFML_BIN_DIR}/sfml-graphics-d-2.dll"
-                "${SFML_BIN_DIR}/sfml-window-d-2.dll"
-                "${SFML_BIN_DIR}/sfml-system-d-2.dll"
-                "${SFML_BIN_DIR}/sfml-audio-d-2.dll"
+                "${SFML_BIN_DIR}/sfml-graphics${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/sfml-window${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/sfml-system${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/sfml-audio${SFML_SUFFIX}-2.dll"
                 "${SFML_BIN_DIR}/OpenAL32.dll"
                 $<TARGET_FILE_DIR:${exe_target}>
         )

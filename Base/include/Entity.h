@@ -25,6 +25,9 @@ public:
 	Entity(std::string name, std::string guid = "");
 
 	virtual ~Entity();
+	// An entity is an identity (GUID, instance ID, owned components): not copyable.
+	Entity(const Entity &) = delete;
+	Entity &operator=(const Entity &) = delete;
 
 	// Adds a component and returns it, or nullptr if the type is not
 	// registered or its Init() fails (nothing is added in that case).
@@ -226,6 +229,8 @@ public:
 	const Entity *GetParent() const { return parent; }
 
 	std::string GetGUID() { return m_guid; }
+	// Never reused; see ObjectRegistry.h / Handle.h.
+	InstanceID GetInstanceID() const { return instanceID; }
 	void SetGUID(std::string guid)
 	{
 		if (guid.empty())
@@ -259,4 +264,5 @@ private:
 	Entity *parent = nullptr;
 	std::vector<Entity *> children;
 	std::string m_guid;
+	InstanceID instanceID = ObjectRegistry::Register(this);
 };

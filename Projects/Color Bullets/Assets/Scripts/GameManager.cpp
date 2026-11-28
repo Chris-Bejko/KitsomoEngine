@@ -27,7 +27,8 @@ void GameManager::SetGameState(int _gameState)
     }
     else if (gameState == 2)
     {
-        finalScoreText->SetText("Final score: " + std::to_string(this->score));
+        if (finalScoreText)
+            finalScoreText->SetText("Final score: " + std::to_string(this->score));
         if (score > highScore)
         {
             highScore = score;

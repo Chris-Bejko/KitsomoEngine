@@ -38,10 +38,11 @@ public:
 private:
     float spawnInterval = 3.f;
     Prefab enemyPrefab;
-    Entity *player = nullptr;
-    Entity* environment = nullptr;
+    // Other entities: handles, so they read as empty once destroyed.
+    Handle<Entity> player;
+    Handle<Entity> environment;
     float timer = 0.f;
-    GameManager *gameManager = nullptr;
+    Handle<GameManager> gameManager;
     void SpawnEnemy()
     {
         if (!gameManager)
@@ -89,7 +90,7 @@ private:
         Entity *enemy = Engine::get().SpawnPrefab(enemyPrefab, spawnPos);
         if (enemy && enemy->HasComponent<Enemy>())
         {
-            enemy->SetParent(environment);
+            enemy->SetParent(environment.Get());
             auto &spawned = enemy->GetComponent<Enemy>();
             spawned.SetPlayerEntity(player);
         }

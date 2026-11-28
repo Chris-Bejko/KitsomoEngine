@@ -87,13 +87,23 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
 {
     LOG_INFO("DLL 1: LoadCompiledProjectModule BEGIN");
 
-    const std::filesystem::path sourceDll = projectRoot / "build" / "Debug" / "GameScripts.dll";
+    // An exported game keeps GameScripts.dll next to the executable; a project
+    // has it in build/<configuration> (this engine DLL's configuration, since
+    // the two must match).
+#ifdef _DEBUG
+    const char *configuration = "Debug";
+#else
+    const char *configuration = "Release";
+#endif
+    std::filesystem::path sourceDll = projectRoot / "GameScripts.dll";
+    if (!std::filesystem::exists(sourceDll))
+        sourceDll = projectRoot / "build" / configuration / "GameScripts.dll";
 
     LOG_INFO("DLL 2: DLL path = ", sourceDll.string().c_str());
 
     if (!std::filesystem::exists(sourceDll))
     {
-        LOG_ERROR("DLL 3: GameScripts.dll does not exist");
+        LOG_ERROR("DLL 3: GameScripts.dll not found next to the game or in build/", configuration);
 
         return false;
     }

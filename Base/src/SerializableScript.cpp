@@ -8,10 +8,18 @@
 #include "BoolField.h"
 #include "UIntField.h"
 #include "EntityRefField.h"
+#include "Entity.h"
 
 void SerializableScript::Field(const char* name, Entity*& ptr)
 {
     serializedFields.push_back(std::make_unique<EntityRefField>(name, ptr));
+}
+
+void SerializableScript::Field(const char *name, Handle<Entity> &handle)
+{
+    Handle<Entity> *slot = &handle;
+    serializedFields.push_back(std::make_unique<EntityRefField>(
+        name, [slot]() { return slot->Get(); }, [slot](Entity *entity) { *slot = entity; }));
 }
 // Field for vector of Entity*
 void SerializableScript::Field(const char *name, std::vector<Entity *> &vec)

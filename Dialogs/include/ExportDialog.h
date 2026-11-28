@@ -28,6 +28,7 @@ private:
     char startupSceneBuffer[256]{};
     
     bool copyAssets = true;
+    bool releaseBuild = true; // Release (ship) vs Debug (debuggable)
     bool copyOpenAL = true;
 
     bool exporting = false;

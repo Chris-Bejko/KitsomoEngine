@@ -14,6 +14,12 @@ public:
 
         std::filesystem::path outputDirectory;
 
+        // "Release" (optimised; what you ship) or "Debug" (debuggable, uses
+        // the editor's existing debug builds). Release builds the engine core
+        // and the game's scripts in Release first, so the first Release export
+        // takes a few minutes.
+        std::string configuration = "Release";
+
         bool copyAssets = true;
         bool copyOpenAL = true;
     };
@@ -48,7 +54,14 @@ private:
 
     static bool CopyGameScripts(
         const std::filesystem::path& projectRoot,
-        const std::filesystem::path& exportRoot);
+        const std::filesystem::path& exportRoot,
+        const Settings& settings);
+
+    // Builds what a non-Debug export links: the engine core and the
+    // project's scripts in settings.configuration.
+    static bool BuildForConfiguration(
+        const std::filesystem::path& projectRoot,
+        const Settings& settings);
 
     static bool BuildExport(
         const std::filesystem::path& exportRoot,

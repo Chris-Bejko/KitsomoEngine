@@ -12,6 +12,7 @@
 #include "DynamicVectorField.h"
 #include "ComponentRefField.h"
 #include "ComponentVectorField.h"
+#include "Handle.h"
 class SerializableScript : public Component
 {
     friend class Entity;
@@ -24,6 +25,28 @@ public:
     void Field(const char *name, bool &val);
     void Field(const char *name, unsigned int &val);
     void Field(const char *name, Entity *&ptr);
+
+    // Safe references (Handle.h): saved exactly like Entity* / T* fields, so a
+    // scene keeps working when a member changes from a raw pointer to a Handle.
+    void Field(const char *name, Handle<Entity> &handle);
+
+    template <typename T>
+    void Field(const char *name, Handle<T> &handle)
+    {
+        static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
+        Handle<T> *slot = &handle;
+        serializedFields.push_back(std::make_unique<ComponentRefField>(
+            name,
+            [slot]() -> Component * { return slot->Get(); },
+            [slot](Component *component) -> bool {
+                T *typed = dynamic_cast<T *>(component);
+                if (component && !typed)
+                    return false;
+                *slot = typed;
+                return true;
+            },
+            ComponentTypeName(typeid(T))));
+    }
 
     template <typename T, typename Derived>
     void Field(const char *name, VectorBase<T, Derived> &val)

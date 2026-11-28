@@ -22,8 +22,8 @@ public:
     // can be deleted before this one, leaving gameManager dangling.
     void OnDestroy() override
     {
-        if (gameManager)
-            gameManager->OnGameStateChanged.Unsubscribe(this, &Enemy::OnGameStateChanged);
+        if (GameManager *gm = gameManager.Get())
+            gm->OnGameStateChanged.Unsubscribe(this, &Enemy::OnGameStateChanged);
         gameManager = nullptr;
     }
 
@@ -67,7 +67,7 @@ public:
         if (!playerEntity)
             return;
 
-        if (gameManager->GetGameState() != 1)
+        if (!gameManager || gameManager->GetGameState() != 1)
         {
             entity->Destroy();
             return;
@@ -106,7 +106,8 @@ public:
             {
                 // Correct color - enemy dies
                 LOG_INFO("Enemy killed by correct color!");
-                gameManager->AddToScore(1);
+                if (gameManager)
+                    gameManager->AddToScore(1);
                 entity->Destroy();
                 other.entity->Destroy();
             }
@@ -115,7 +116,8 @@ public:
                 // Wrong color - player loses
                 LOG_INFO("Wrong color! Game over!");
                 other.entity->Destroy();
-                gameManager->SetGameState(2);
+                if (gameManager)
+                    gameManager->SetGameState(2);
             }
         }
         if (other.entity->HasComponent<FloorSquare>())
@@ -127,7 +129,7 @@ public:
             SetColor(floorColor);
         }
 
-        if(other.GetCollisionTag() == "Player")
+        if (other.GetCollisionTag() == "Player" && gameManager)
         {
             gameManager->SetGameState(2);
         }
@@ -142,12 +144,13 @@ public:
     }
 
     std::string GetColorString() { return colorString; }
-    void SetPlayerEntity(Entity *p) { playerEntity = p; }
+    void SetPlayerEntity(Handle<Entity> p) { playerEntity = p; }
 
 private:
     float moveSpeed = 100.f;
     float rotationSpeed = 5.f;
     std::string colorString = "Red";
-    Entity *playerEntity = nullptr;
-    GameManager *gameManager = nullptr;
+    // Other entities: handles, so they read as empty once destroyed.
+    Handle<Entity> playerEntity;
+    Handle<GameManager> gameManager;
 };

@@ -72,6 +72,9 @@ Entity::~Entity()
 {
 	NotifyDestroy();
 
+	// From here on, Handle<Entity>s to this entity read nullptr.
+	ObjectRegistry::UnregisterEntity(instanceID);
+
 	if (parent)
 	{
 		parent->RemoveChild(this);

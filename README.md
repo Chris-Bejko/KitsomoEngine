@@ -39,18 +39,20 @@ The engine is split into two halves, enforced by the build:
 | **Core** (`ECSEngineCore.dll`) | Entities, components, systems, fixed-timestep physics and collision, serialization and the scene format, assets, scenes and prefabs, loading the game's script DLL, `RuntimeApp` (the exported game's loop) | The editor, the exported game, and the game's scripts |
 | **Editor** (linked into the editor executable) | ImGui, dialogs, inspector field drawers, gizmos, undo/redo, project explorer, exporter, `EditorApp` (play/pause/stop, selection, editor camera, hot reload) and the scene tools | The editor only |
 
-Core is compiled without ImGui or any editor include folder, so core code cannot depend on the editor; the exported game and project scripts link Core only.
+Editor code lives only in `Editor/`, `Dialogs/`, `ProjectExplorer/`, `Commands/` and `imgui/`; every other folder is Core. Core is compiled without ImGui or any editor include folder, so core code cannot depend on the editor; the exported game and project scripts link Core only.
 
 - **`Engine`** (Core) is the world: window, entities, scene load/save, the scripts DLL and the gameplay step.
 - **`EditorApp`** (Editor) drives it in the editor: the editor loop, Play/Stop (snapshots the scene on Play and restores it on Stop), selection and dragging, the editor camera, and script hot reload.
 - **`RuntimeApp`** (Core) drives it in the exported game: open the project next to the executable, load the startup scene, play until the window closes. The exporter's generated `main()` is just the game's name and startup scene plus `RuntimeApp::Run()`, so engine fixes reach a game without regenerating it. `--frames N --hidden` runs it headless for smoke tests.
 - **Game scripts** are C++ components compiled into `GameScripts.dll`. The editor builds and hot-reloads it; the exported game loads the prebuilt DLL. Scripts are rebuilt from clean whenever the engine DLL changes, so a script never runs against a newer engine it wasn't compiled for.
+- **Exports are Release by default**: the exporter builds the engine core and the scripts in Release (Debug and Release can't be mixed across DLLs on MSVC), then the game; untick "Release build" for a debuggable export.
+- **References to other entities use `Handle<T>`** (`Handle<Entity>`, `Handle<GameManager>`, ...). Every entity and component gets an instance ID that is never reused; a handle stores that ID, so once its target is destroyed it reads as `nullptr` instead of dangling. `Field()` saves handles exactly like raw pointers, so switching a member to a handle keeps existing scenes working.
 - **Editor extensions are registries keyed by type name**: `FieldDrawerRegistry` (how a serialized field is drawn) and `ComponentInspectorRegistry` (extra inspector UI for a component), so components themselves contain no ImGui.
 
 ## What it does not include, but might be added  
 - Proper File explorer navigation in-engine -> Currently being done on Build Pipeline branch
 - A scripting language & Hot reloading of it -> No scripting language yet, but Hot Reloading is officially a thing, though it can probably be better
-- ~~Unity-style building (from inside the engine)~~ -> Done: the toolbar's Export button builds a standalone game. Still Debug-only for now (Release builds are next).
+- ~~Unity-style building (from inside the engine)~~ -> Done: the toolbar's Export button builds a standalone game, Release by default (Debug optional).
 - Cursor state update -> Blocking events like hot reloading now just freeze the game. It would be nice to be able to set a "Loading" cursor. imgui/sfml probably has something there. 
 
 ## What can be improved   
@@ -58,7 +60,7 @@ I am aware that potential employers and recruiters might be looking at this page
 - One thing that bothers me is how I approached drawing all the ImGui windows. I made one file , imguiHandler.cpp, and just started adding to it. This could be refactored to feature a more abstract and object oriented approach, making it easy for users to also make their own dialogs easily. -> Almost fixed, dialogs are separate now, but they are blocked on editor game mode :D.
 - ~~Entities is responsible for drawing the serialized components on the inspector.~~ -> Fixed. Serialized fields are now data only (typed JSON in, typed JSON out), and the inspector draws them through a `FieldDrawerRegistry` keyed by field type. Custom field types can register their own drawer, and the serialization code no longer depends on ImGui.
 - ~~The editor and the exported game share one `Engine` class, switched by an `isEngine` flag.~~ -> Fixed. Editor state moved into `EditorApp`, components lost their editor code, the build is split into a Core DLL with no ImGui and an Editor library, and the exported game runs its own small `RuntimeApp` (see [Architecture](#architecture)).
-- Scripts still hold raw pointers to other entities (e.g. an enemy keeping a pointer to the game manager). Destroying the target during play leaves the pointer dangling; a small GUID-backed handle would make these references safe.
+- ~~Scripts hold raw pointers to other entities (e.g. an enemy keeping a pointer to the game manager), which dangle once the target is destroyed.~~ -> Fixed with `Handle<T>` (see [Architecture](#architecture)); Color Bullets' scripts use it for every cross-entity reference. Raw pointers still work, for a script's own components.
 - To be continued (But if you are a recruiter, feel free to ask me about my design decisions :).)
 
 ## Tech stack
@@ -87,7 +89,8 @@ Check a real project headlessly (from the engine root). It builds the project's 
 
 ```bash
 build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets"
-build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets" --export some/empty/folder
+build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets" --export some/empty/folder          # Release export
+build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets" --export some/empty/folder --debug  # Debug export
 ```
 
 ## Notes

@@ -620,16 +620,21 @@ namespace
 
 int main(int argc, char *argv[])
 {
-    // Optional: --export <dir> also runs the real exporter (copy, generate,
-    // configure, build) into <dir> and checks the game executable appears.
+    // Optional: --export <dir> [--debug] also runs the real exporter (build,
+    // copy, generate, configure, build) into <dir>, then runs the game.
+    // Release by default (what users ship); --debug exports a Debug build.
     std::string exportDir;
-    if (argc == 4 && std::string(argv[2]) == "--export")
+    std::string exportConfiguration = "Release";
+    if ((argc == 4 || argc == 5) && std::string(argv[2]) == "--export" &&
+        (argc == 4 || std::string(argv[4]) == "--debug"))
     {
         exportDir = argv[3];
+        if (argc == 5)
+            exportConfiguration = "Debug";
     }
     else if (argc != 2)
     {
-        std::cerr << "usage: ECSEngineProjectCheck <projectRoot> [--export <dir>]   (run from the engine root)\n";
+        std::cerr << "usage: ECSEngineProjectCheck <projectRoot> [--export <dir> [--debug]]   (run from the engine root)\n";
         return 2;
     }
 
@@ -682,11 +687,12 @@ int main(int argc, char *argv[])
         if (!exportDir.empty())
         {
             FileResult exported;
-            exported.label = "export " + exportDir;
+            exported.label = "export (" + exportConfiguration + ") " + exportDir;
             ProjectExporter::Settings settings;
             settings.gameName = "Check Game";
             settings.executableName = "Check Game"; // contains a space on purpose
             settings.outputDirectory = fs::absolute(exportDir);
+            settings.configuration = exportConfiguration;
             g_log.Clear();
             if (!ProjectExporter::Export(projectRoot, settings))
                 exported.failures.push_back("ProjectExporter::Export failed");

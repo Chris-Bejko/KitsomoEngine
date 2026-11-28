@@ -58,7 +58,10 @@ void Player::update(float dt)
 {
 	//Test change
 	lastColor.SetColor(lastColorString);
-	camera->Follow(sf::Vector2f(entity->transform->position.x, entity->transform->position.y));
+	if (camera)
+		camera->Follow(sf::Vector2f(entity->transform->position.x, entity->transform->position.y));
+	if (!spawnPoint)
+		return; // destroyed (e.g. by a scene change); nothing to shoot from
 	SetSpawnPointPosition();
 	spawnPoint->rotation = entity->transform->rotation;
 	timer += dt;

@@ -179,6 +179,14 @@ ImGui::InputText("##gameName",gameNameBuffer,sizeof(gameNameBuffer));
         "Copy OpenAL",
         &copyOpenAL);
 
+    ImGui::Checkbox(
+        "Release build",
+        &releaseBuild);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Optimised build to ship. Builds the engine and scripts in Release first,\n"
+                          "so the first Release export takes a few minutes.\n"
+                          "Untick for a Debug build (uses the editor's debug builds; debuggable).");
+
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -210,6 +218,7 @@ ImGui::InputText("##gameName",gameNameBuffer,sizeof(gameNameBuffer));
         settings.startupScene = startupSceneBuffer;
         settings.copyAssets = copyAssets;
         settings.copyOpenAL = copyOpenAL;
+        settings.configuration = releaseBuild ? "Release" : "Debug";
 
         exporting = true;
 

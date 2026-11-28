@@ -13,13 +13,15 @@
 
 namespace
 {
+    bool IsDebug(const ProjectExporter::Settings &settings) { return settings.configuration == "Debug"; }
 
-    const std::vector<std::string> sfmlDlls =
-        {
-            "sfml-graphics-d-2.dll",
-            "sfml-window-d-2.dll",
-            "sfml-system-d-2.dll",
-            "sfml-audio-d-2.dll"};
+    // "-d" for debug SFML, "" for release.
+    std::string SfmlSuffix(const ProjectExporter::Settings &settings) { return IsDebug(settings) ? "-d" : ""; }
+
+    std::filesystem::path EngineRootOf(const std::filesystem::path &projectRoot)
+    {
+        return std::filesystem::absolute(projectRoot.parent_path().parent_path());
+    }
 }
 
 bool ProjectExporter::Export(
@@ -108,10 +110,20 @@ bool ProjectExporter::Export(
         // We use the existing project build.
         // --------------------------------------------------------
 
+        if (settings.configuration != "Debug" && settings.configuration != "Release")
+        {
+            LOG_ERROR("Unknown export configuration '", settings.configuration, "' (use Debug or Release)");
+            return false;
+        }
+
+        // Debug uses the editor's own builds; Release builds its own.
+        if (!IsDebug(settings) && !BuildForConfiguration(absoluteProjectRoot, settings))
+            return false;
+
         const std::filesystem::path gameScripts =
             absoluteProjectRoot /
             "build" /
-            "Debug" /
+            settings.configuration /
             "GameScripts.dll";
 
         if (!std::filesystem::exists(gameScripts))
@@ -142,7 +154,8 @@ bool ProjectExporter::Export(
 
         if (!CopyGameScripts(
                 absoluteProjectRoot,
-                exportRoot))
+                exportRoot,
+                settings))
         {
             return false;
         }
@@ -379,7 +392,7 @@ bool ProjectExporter::WriteRuntimeCMake(
          << target
          << " PRIVATE\n";
 
-    file << "    \"${ENGINE_ROOT}/build/Debug\"\n";
+    file << "    \"${ENGINE_ROOT}/build/" << settings.configuration << "\"\n";
     file << "    \"${ENGINE_ROOT}/lib\"\n";
 
     file << ")\n\n";
@@ -406,10 +419,11 @@ bool ProjectExporter::WriteRuntimeCMake(
 
     file << "    ECSEngineCore\n";
 
-    file << "    sfml-graphics-d\n";
-    file << "    sfml-window-d\n";
-    file << "    sfml-system-d\n";
-    file << "    sfml-audio-d\n";
+    const std::string sfml = SfmlSuffix(settings);
+    file << "    sfml-graphics" << sfml << "\n";
+    file << "    sfml-window" << sfml << "\n";
+    file << "    sfml-system" << sfml << "\n";
+    file << "    sfml-audio" << sfml << "\n";
 
     file << "    opengl32\n";
     file << "    winmm\n";
@@ -447,18 +461,43 @@ bool ProjectExporter::WriteRuntimeCMake(
     return true;
 }
 
-bool ProjectExporter::CopyGameScripts(const std::filesystem::path &projectRoot, const std::filesystem::path &exportRoot)
+bool ProjectExporter::BuildForConfiguration(const std::filesystem::path &projectRoot, const Settings &settings)
+{
+    // The engine core. Safe while the editor runs: the editor has only the
+    // Debug DLL loaded.
+    const std::filesystem::path engineRoot = EngineRootOf(projectRoot);
+    LOG_INFO("Building engine core (", settings.configuration, ")...");
+    if (!RunCommand("cmake --build \"" + (engineRoot / "build").string() + "\" --config " + settings.configuration +
+                        " --target ECSEngineCore",
+                    engineRoot))
+    {
+        LOG_ERROR("Building the engine core in ", settings.configuration,
+                  " failed. Is the engine configured? (cmake --preset all)");
+        return false;
+    }
+
+    // The project's scripts, against that core. (The editor's Debug
+    // build and its hot-reload copy are not touched.)
+    LOG_INFO("Building game scripts (", settings.configuration, ")...");
+    if (!ScriptCompiler::GenerateAndCompile(projectRoot.string(), settings.configuration))
+    {
+        LOG_ERROR("Building the game scripts in ", settings.configuration, " failed: ", ScriptCompiler::lastError);
+        return false;
+    }
+    return true;
+}
+
+bool ProjectExporter::CopyGameScripts(const std::filesystem::path &projectRoot, const std::filesystem::path &exportRoot, const Settings &settings)
 {
     const std::filesystem::path source =
         projectRoot /
         "build" /
-        "Debug" /
+        settings.configuration /
         "GameScripts.dll";
 
+    // Next to the executable (where RuntimeApp's loader looks first).
     const std::filesystem::path destination =
         exportRoot /
-        "build" /
-        "Debug" /
         "GameScripts.dll";
 
     std::error_code ec;
@@ -517,7 +556,7 @@ bool ProjectExporter::CopyRuntimeDependencies(const std::filesystem::path &proje
     const std::filesystem::path engineDll =
         engineRoot /
         "build" /
-        "Debug" /
+        settings.configuration /
         "ECSEngineCore.dll";
 
     if (!CopyFileIfExists(engineDll, exportRoot / "ECSEngineCore.dll"))
@@ -530,12 +569,13 @@ bool ProjectExporter::CopyRuntimeDependencies(const std::filesystem::path &proje
     // SFML DLLs
     // ------------------------------------------------------------
 
+    const std::string sfml = SfmlSuffix(settings);
     const std::vector<std::string> sfmlDlls =
         {
-            "sfml-graphics-d-2.dll",
-            "sfml-window-d-2.dll",
-            "sfml-system-d-2.dll",
-            "sfml-audio-d-2.dll"};
+            "sfml-graphics" + sfml + "-2.dll",
+            "sfml-window" + sfml + "-2.dll",
+            "sfml-system" + sfml + "-2.dll",
+            "sfml-audio" + sfml + "-2.dll"};
 
     for (const auto &dll : sfmlDlls)
     {
@@ -680,10 +720,10 @@ bool ProjectExporter::BuildExport(
         "cmake --build \"" +
         buildDirectory.string() +
         "\" "
-        "--config Debug";
+        "--config " + settings.configuration;
 
     LOG_INFO(
-        "Building standalone executable...");
+        "Building standalone executable (", settings.configuration, ")...");
 
     if (!RunCommand(
             buildCommand,

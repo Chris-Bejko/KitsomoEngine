@@ -6,7 +6,8 @@
 SerializedField::json EntityRefField::Serialize() const
 {
     // Keep an unresolved GUID rather than dropping the reference.
-    const std::string current = *value ? (*value)->GetGUID() : guid;
+    Entity *entity = get();
+    const std::string current = entity ? entity->GetGUID() : guid;
     return current.empty() ? json(nullptr) : json(current);
 }
 
@@ -17,28 +18,32 @@ bool EntityRefField::Deserialize(const json &input)
         return RejectValue(input, "an entity GUID or null");
 
     guid = parsed;
-    *value = nullptr;
+    set(nullptr);
     return true;
 }
 
 void EntityRefField::Resolve()
 {
-    *value = ReferenceLookup::FindEntity(guid);
+    set(ReferenceLookup::FindEntity(guid));
 }
 
 void EntityRefField::Set(Entity *entity)
 {
-    *value = entity;
+    set(entity);
     guid = entity ? entity->GetGUID() : "";
 }
 
 void EntityRefField::Refresh()
 {
-    if (*value && !ReferenceLookup::IsLive(*value))
-        *value = nullptr;
+    Entity *current = get();
+    if (current && !ReferenceLookup::IsLive(current))
+    {
+        set(nullptr);
+        current = nullptr;
+    }
 
-    if (*value)
-        guid = (*value)->GetGUID();
+    if (current)
+        guid = current->GetGUID();
     else if (!guid.empty())
         Resolve();
 }

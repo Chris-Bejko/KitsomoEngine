@@ -17,6 +17,10 @@
 #include "DynamicVectorField.h"
 #include "SceneFormat.h"
 #include "ExportSafety.h"
+#include "Component.h"
+#include "Handle.h"
+#include <memory>
+#include <vector>
 #include <fstream>
 
 #include <cmath>
@@ -885,6 +889,51 @@ namespace
         fs::remove_all(base);
     }
 
+    struct HandleTestComponent : public Component
+    {
+    };
+    struct OtherHandleTestComponent : public Component
+    {
+        int value = 7;
+    };
+
+    void HandlesReadNullOnceTheObjectIsDestroyed()
+    {
+        const char* testName = "Handle.ReadsNullOnceTheObjectIsDestroyed";
+
+        Handle<HandleTestComponent> empty;
+        CHECK(testName, !empty && empty.Get() == nullptr && !empty.IsDestroyed());
+
+        auto object = std::make_unique<HandleTestComponent>();
+        Handle<HandleTestComponent> handle = object.get();
+        const Handle<HandleTestComponent> copy = handle;
+        CHECK(testName, handle && handle.Get() == object.get() && copy == handle);
+
+        object.reset();
+        CHECK(testName, !handle && handle.Get() == nullptr && handle.IsDestroyed());
+        CHECK(testName, copy.Get() == nullptr);
+
+        // New objects never revive an old handle, even at the same address
+        // (instance IDs are never reused).
+        std::vector<std::unique_ptr<HandleTestComponent>> fresh;
+        for (int i = 0; i < 64; ++i)
+            fresh.push_back(std::make_unique<HandleTestComponent>());
+        CHECK(testName, handle.Get() == nullptr);
+
+        // A copied component is a different object with its own identity.
+        OtherHandleTestComponent original;
+        OtherHandleTestComponent duplicate(original);
+        CHECK(testName, duplicate.GetInstanceID() != original.GetInstanceID());
+        Handle<OtherHandleTestComponent> toOriginal = &original;
+        duplicate = original; // assignment keeps the target's identity
+        CHECK(testName, toOriginal.Get() == &original && toOriginal->value == 7);
+
+        handle = fresh[0].get();
+        CHECK(testName, handle.Get() == fresh[0].get());
+        handle = nullptr;
+        CHECK(testName, !handle && !handle.IsDestroyed());
+    }
+
     struct TestCase
     {
         const char* name;
@@ -920,6 +969,7 @@ namespace
         {"SceneFormat.MigratesOldAndRejectsNewer", SceneFormatMigratesOldAndRejectsNewer},
         {"Export.RefusesEngineAndProjectFolders", ExportSafetyRefusesEngineAndProjectFolders},
         {"Export.OnlyClearsExportFolders", ExportSafetyOnlyClearsExportFolders},
+        {"Handle.ReadsNullOnceTheObjectIsDestroyed", HandlesReadNullOnceTheObjectIsDestroyed},
     };
 
     bool RunTest(const TestCase& testCase)

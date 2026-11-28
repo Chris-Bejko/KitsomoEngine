@@ -4,15 +4,25 @@
 #include <vector>
 #include "SerializedField.h"
 #include <memory>
+#include "ObjectRegistry.h"
+#include "Handle.h"
 class Entity;
 class Collider;
 
 class Component
 {
 public:
-	Component() = default;
-	virtual ~Component() = default;
-	Entity *entity;
+	// Register / unregister with ObjectRegistry (Handle<T> relies on it). A
+	// copy is a new object, so it gets its own instance ID.
+	Component();
+	Component(const Component &other);
+	Component &operator=(const Component &other);
+	virtual ~Component();
+
+	// Never reused; see ObjectRegistry.h / Handle.h.
+	InstanceID GetInstanceID() const { return instanceID; }
+
+	Entity *entity = nullptr;
 
 	virtual bool Init() { return true; }
 
@@ -51,4 +61,5 @@ public:
 
 private:
 	std::string m_GUID;
+	InstanceID instanceID = kNoInstance;
 };
