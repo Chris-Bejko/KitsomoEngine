@@ -355,7 +355,10 @@ void Engine::SetEngineState(EngineState engineState)
 	{
 	case EngineState::Running:
 	{
-		if (previousState != EngineState::Running)
+		// Only a scene that actually entered play mode needs resetting.
+		// (Pause -> Stop without ever playing used to reload the scene from
+		// disk too, throwing away unsaved edits.)
+		if (previousState != EngineState::Running && entitiesAwaken)
 		{
 			Reset();
 			entitiesAwaken = false;
@@ -371,6 +374,12 @@ void Engine::SetEngineState(EngineState engineState)
 		// manager->ValidateAdded();
 		if (!entitiesAwaken)
 		{
+			// Snapshot the edit-mode scene BEFORE Awake mutates anything.
+			playSnapshot = SnapshotScene();
+			hasPlaySnapshot = true;
+			Entity *selected = manager->GetSelectedEntity();
+			playSelectedGUID = selected ? selected->GetGUID() : "";
+
 			manager->Awake();
 			entitiesAwaken = true;
 			ResetFixedTimestep();
@@ -1148,6 +1157,28 @@ void Engine::Reset()
 	view.setSize(window->getSize().x, window->getSize().y);
 	window->setView(view);
 	isEngine = true;
+
+	if (hasPlaySnapshot)
+	{
+		// Back to exactly what was in the editor when Play was pressed,
+		// including edits that were never saved.
+		std::vector<Entity *> restored = SpawnEntities(playSnapshot);
+		playSnapshot.clear();
+		hasPlaySnapshot = false;
+
+		for (Entity *e : restored)
+		{
+			if (!playSelectedGUID.empty() && e->GetGUID() == playSelectedGUID)
+			{
+				manager->SetSelectedEntity(e);
+				break;
+			}
+		}
+		playSelectedGUID.clear();
+		return;
+	}
+
+	// No snapshot (should not happen via Play/Stop): fall back to the file.
 	if (openProject != "")
 	{
 		if (!Load(openProject))

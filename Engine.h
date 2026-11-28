@@ -140,6 +140,12 @@ private:
     FixedTimestep fixedTimestep{1.f / 60.f, 5};
     std::vector<SerializedEntity> SnapshotScene();
 
+    // The edit-mode scene as it was when Play was pressed; restored on Stop so
+    // play-mode changes (and unsaved edits) survive. See SetEngineState/Reset.
+    std::vector<SerializedEntity> playSnapshot;
+    bool hasPlaySnapshot = false;
+    std::string playSelectedGUID;
+
     // In-memory scene kept across a script reload (see ReloadProjectScripts).
     std::vector<SerializedEntity> reloadSnapshot;
     bool reloadSnapshotPending = false;

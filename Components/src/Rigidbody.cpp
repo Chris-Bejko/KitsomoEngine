@@ -46,9 +46,11 @@ void Rigidbody::fixedUpdate(float dt)
         initialForce = Vector2F(0, 0);
     }
 
-    // Apply forces
-    velocity.x += force.x;
-    velocity.y += force.y;
+    // Instant changes (impulses, collision response), then continuous force.
+    velocity += pendingVelocityChange;
+    pendingVelocityChange = Vector2F(0, 0);
+
+    velocity += force * (InverseMass() * dt);
     force = Vector2F(0, 0);
 
     // Gravity
@@ -86,6 +88,16 @@ void Rigidbody::SetForce(float x, float y)
 void Rigidbody::AddForce(const Vector2F force)
 {
     this->force += force;
+}
+
+void Rigidbody::AddImpulse(const Vector2F impulse)
+{
+    pendingVelocityChange += impulse * InverseMass();
+}
+
+void Rigidbody::AddVelocityChange(const Vector2F deltaVelocity)
+{
+    pendingVelocityChange += deltaVelocity;
 }
 
 bool Rigidbody::GetInterpolatedPosition(float alpha, Vector2F &out)

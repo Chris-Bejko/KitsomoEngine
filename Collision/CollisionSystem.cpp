@@ -159,12 +159,13 @@ void CollisionSystem::ResolveCollision(Collider* a, Collider* b)
     float invMassA = aStatic ? 0.f : 1.f / massA;
     float invMassB = bStatic ? 0.f : 1.f / massB;
 
+    // j is an impulse; j * invMass is the resulting velocity change.
     float j = -(1.f + bounciness) * velAlongNormal / (invMassA + invMassB);
 
     if (rbA && !aStatic)
-        rbA->AddForce(Vector2F(j * invMassA * normal.x, j * invMassA * normal.y));
+        rbA->AddVelocityChange(Vector2F(j * invMassA * normal.x, j * invMassA * normal.y));
     if (rbB && !bStatic)
-        rbB->AddForce(Vector2F(-j * invMassB * normal.x, -j * invMassB * normal.y));
+        rbB->AddVelocityChange(Vector2F(-j * invMassB * normal.x, -j * invMassB * normal.y));
 
     // Friction
     sf::Vector2f tangent(normal.y, -normal.x); // perpendicular to normal
@@ -177,9 +178,9 @@ void CollisionSystem::ResolveCollision(Collider* a, Collider* b)
     jt = std::clamp(jt, -std::abs(j) * frictionCoeff, std::abs(j) * frictionCoeff);
 
     if (rbA && !aStatic)
-        rbA->AddForce(Vector2F(jt * invMassA * tangent.x, jt * invMassA * tangent.y));
+        rbA->AddVelocityChange(Vector2F(jt * invMassA * tangent.x, jt * invMassA * tangent.y));
     if (rbB && !bStatic)
-        rbB->AddForce(Vector2F(-jt * invMassB * tangent.x, -jt * invMassB * tangent.y));
+        rbB->AddVelocityChange(Vector2F(-jt * invMassB * tangent.x, -jt * invMassB * tangent.y));
 }
 
 bool CollisionSystem::AABBvsCircle(sf::FloatRect box, sf::Vector2f circlePos, float radius)
