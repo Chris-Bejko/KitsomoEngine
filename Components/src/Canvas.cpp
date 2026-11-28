@@ -17,7 +17,7 @@ bool Canvas::Init()
 
 void Canvas::draw()
 {
-    if (!Engine::get().isEngine)
+    if (!Engine::get().ShowEditorTools())
         return;
     if (renderMode != CanvasRenderMode::ScreenSpace)
         return;

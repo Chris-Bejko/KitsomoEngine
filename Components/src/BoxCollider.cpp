@@ -89,7 +89,7 @@ sf::FloatRect BoxCollider::GetRect()
 
 void BoxCollider::draw()
 {
-    if (!Engine::get().isEngine)
+    if (!Engine::get().ShowEditorTools())
         return;
     if (!editMode)
         return; // only draw in edit mode

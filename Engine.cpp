@@ -38,7 +38,6 @@ static json EntityToJson(Entity &entity, const std::string &parentGUID);
 Engine::Engine()
 {
 	isRunning = false;
-	isEngine = true;
 	currentState = EngineState::Running;
 	previousState = EngineState::Paused;
 	entitiesAwaken = false;
@@ -206,11 +205,6 @@ void Engine::Update()
 	{
 	case EngineState::Running:
 	{
-		if (!isEngine)
-		{
-			StepGameplay(dt);
-			break;
-		}
 		manager->updateEngine(dt);
 		UpdateEditorCamera(dt);
 		GizmoSystem::get().Update(dt);
@@ -349,7 +343,8 @@ void Engine::Events()
 				window->setView(view);
 			}
 		}
-		if (isEngine)
+		// Editor UI input. (Kept as before: not forwarded while playing.)
+		if (imguiInitialized && !playing)
 		{
 			ImGui::SFML::ProcessEvent(event);
 		}
@@ -365,7 +360,7 @@ void Engine::SetEngineState(EngineState engineState)
 {
 	previousState = currentState;
 	currentState = engineState;
-	isEngine = (engineState != EngineState::PlayMode);
+	playing = (engineState == EngineState::PlayMode);
 	switch (engineState)
 	{
 	case EngineState::Running:
@@ -574,7 +569,10 @@ bool Engine::Load(std::string fileName)
 	// ------------------------------------------------------------
 	// Scene files live under Assets/Scenes
 	// ------------------------------------------------------------
-	if (!isEngine)
+	// Accept "MainNew" or a path ending in .scene. (This used to append
+	// ".scene" whenever the game was playing, so a scene switch during editor
+	// play mode tried to open "MainNew.scene.scene".)
+	if (std::filesystem::path(fileName).extension() != ".scene")
 		fileName += ".scene";
 	std::filesystem::path path =
 		SceneManager::get().GetSceneDirectory() /
@@ -609,12 +607,20 @@ bool Engine::Load(std::string fileName)
 		return false;
 	}
 
-	if (isEngine)
+	if (IsEditorApp())
 		GizmoSystem::get().SetSelectedEntity(nullptr);
 
-	SpawnEntities(entities);
+	std::vector<Entity *> created = SpawnEntities(entities);
 
-	currentState = EngineState::Running;
+	// A scene loaded while the game runs (a game switching scenes) starts
+	// running immediately, like one loaded before Play.
+	// (Load used to force currentState = Running here, which kicked play mode
+	// into the editor state while still simulating.)
+	if (playing)
+	{
+		for (Entity *e : created)
+			e->Awake();
+	}
 
 	openProject = fileName;
 
@@ -732,7 +738,7 @@ Entity *Engine::SpawnPrefab(const std::string &prefabName, Vector2F position)
 	// Awake is gameplay: only while the game runs. (In edit mode this used to
 	// run scripts when a prefab was dragged into the scene, e.g. Player's
 	// Awake spawned an extra entity, and then Play ran Awake a second time.)
-	if (!isEngine)
+	if (IsPlaying())
 	{
 		for (Entity *ent : created)
 			ent->Awake();
@@ -848,7 +854,7 @@ bool Engine::OpenProject(const std::string &projectPath)
 	// ------------------------------------------------------------
 	bool moduleLoaded = false;
 
-	if (isEngine)
+	if (IsEditorApp())
 	{
 		LOG_INFO(
 			"OPEN PROJECT 10: Editor mode - building project DLL");
@@ -905,7 +911,7 @@ bool Engine::OpenProject(const std::string &projectPath)
 	// ------------------------------------------------------------
 	// Editor-only functionality
 	// ------------------------------------------------------------
-	if (isEngine)
+	if (IsEditorApp())
 	{
 		LOG_INFO(
 			"OPEN PROJECT 14: Starting script watcher");
@@ -1177,7 +1183,7 @@ void Engine::Reset()
 	sf::View view;
 	view.setSize(window->getSize().x, window->getSize().y);
 	window->setView(view);
-	isEngine = true;
+	playing = false;
 
 	if (hasPlaySnapshot)
 	{
@@ -1549,7 +1555,8 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 {
 	Logger::get().SetLogToFile(true, "runtime.log");
 	LOG_INFO("RUNTIME 1: InitRuntime BEGIN");
-	isEngine = false;
+	appMode = AppMode::Runtime;
+	playing = true;
 	isRunning = true;
 
 	currentState = EngineState::PlayMode;
@@ -1609,11 +1616,9 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 		return;
 	}
 
-	LOG_INFO("RUNTIME 10: Scene loaded");
-
-	manager->Awake();
-
-	LOG_INFO("RUNTIME 11: Entities awakened");
+	// Load() already ran Awake on the scene's entities, because the game is
+	// playing (appMode Runtime starts with playing = true).
+	LOG_INFO("RUNTIME 10: Scene loaded and awakened");
 
 	entitiesAwaken = true;
 	ResetFixedTimestep();

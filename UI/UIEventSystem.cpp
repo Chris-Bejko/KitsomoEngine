@@ -25,8 +25,8 @@ void UIEventSystem::Clear()
 
 void UIEventSystem::Update()
 {
-    if (Engine::get().isEngine)
-    return; // only in play mode
+    if (!Engine::get().IsPlaying())
+        return; // only while the game runs
     auto mousePixel = sf::Mouse::getPosition(Engine::get().GetWindow());
     sf::View defaultView = Engine::get().GetWindow().getDefaultView();
     sf::Vector2f mouse = Engine::get().GetWindow().mapPixelToCoords(mousePixel, defaultView);

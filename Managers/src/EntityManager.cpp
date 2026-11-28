@@ -196,7 +196,7 @@ void EntityManager::DestroyAllEntities()
 
 void EntityManager::Collisions()
 {
-	if (Engine::get().isEngine)
+	if (!Engine::get().IsPlaying())
 		return;
 
 	CollisionSystem::get().Step(entities);

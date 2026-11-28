@@ -25,7 +25,25 @@ enum EngineState
 class Engine
 {
 public:
-    bool isEngine;
+    // ---- What mode are we in? ------------------------------------------------
+    // (Replaces the old public `isEngine` flag, which mixed three questions.)
+
+    // Which program this is. Fixed for the lifetime of the process.
+    enum class AppMode
+    {
+        Editor,
+        Runtime // the exported game
+    };
+    AppMode GetAppMode() const { return appMode; }
+    bool IsEditorApp() const { return appMode == AppMode::Editor; }
+
+    // Gameplay is simulating: editor Play mode, or always in the exported game.
+    bool IsPlaying() const { return playing; }
+
+    // Editor tools (gizmos, collider outlines, entity icons) are visible:
+    // the editor, while not playing.
+    bool ShowEditorTools() const { return IsEditorApp() && !playing; }
+
     bool pendingRecompile = false;
 
     Engine();
@@ -127,12 +145,11 @@ public:
     void UpdateRuntime();
     void RenderRuntime();
 
-    bool IsRuntime() const
-    {
-        return !isEngine;
-    }
     void Draw(Sprite *sprite);
 private:
+    AppMode appMode = AppMode::Editor;
+    bool playing = false;
+
     void ProcessHotReloading();
 
     // One gameplay frame: N fixed steps (fixedUpdate + collisions), then the

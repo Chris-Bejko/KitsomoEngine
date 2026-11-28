@@ -81,7 +81,7 @@ void CircleCollider::DrawDebug()
 
 void CircleCollider::draw()
 {
-    if (!Engine::get().isEngine)
+    if (!Engine::get().ShowEditorTools())
         return;
     if (!editMode)
         return;

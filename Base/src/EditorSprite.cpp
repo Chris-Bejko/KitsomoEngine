@@ -12,7 +12,7 @@ REGISTER_COMPONENT(EditorSprite)
 bool EditorSprite::Init()
 {
     // The icon only matters in the editor; the exported game ships without it.
-    if (!Engine::get().isEngine)
+    if (!Engine::get().IsEditorApp())
         return true;
 
     // Editor asset: lives in the ENGINE's Assets folder, not the project's.
@@ -36,7 +36,7 @@ bool EditorSprite::Init()
 
 void EditorSprite::draw()
 {
-    if (!Engine::get().isEngine || !showIcon)
+    if (!Engine::get().ShowEditorTools() || !showIcon)
         return; // invisible in play mode, and for entities that draw themselves
     Engine::get().GetWindow().draw(sprite);
 }

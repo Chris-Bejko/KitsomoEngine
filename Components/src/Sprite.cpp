@@ -69,7 +69,7 @@ void Sprite::draw()
     // two physics positions so motion is smooth above the 60 Hz physics rate.
     // Only the drawn pose changes; the sprite is put back afterwards so bounds
     // queries keep seeing the real physics position.
-    if (entity && !Engine::get().isEngine)
+    if (entity && Engine::get().IsPlaying())
     {
         if (auto *rb = entity->TryGetComponent<Rigidbody>())
         {

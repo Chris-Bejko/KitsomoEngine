@@ -474,7 +474,7 @@ void GizmoSystem::Draw()
 {
     if (!selectedEntity)
         return;
-    if (!Engine::get().isEngine)
+    if (!Engine::get().ShowEditorTools())
         return;
 
     bool isUI = selectedEntity->HasComponent<UIRect>();

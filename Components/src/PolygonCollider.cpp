@@ -260,7 +260,7 @@ void PolygonCollider::DrawDebug()
 
 void PolygonCollider::draw()
 {
-    if (!Engine::get().isEngine)
+    if (!Engine::get().ShowEditorTools())
         return;
     if (!editMode)
         return;
