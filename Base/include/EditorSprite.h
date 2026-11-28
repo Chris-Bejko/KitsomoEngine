@@ -22,7 +22,11 @@ public:
 
     private:
     sf::Sprite sprite;
-    sf::Texture* texture;
+    sf::Texture* texture = nullptr;
+    // Icon is only drawn for entities with nothing else to see (no Sprite/UI).
+    bool showIcon = false;
+    // Icon size on screen, independent of zoom and of the entity's scale.
+    static constexpr float kIconPixels = 24.f;
     Texture _texture;
     bool dragging = false;
     bool pendingDrag = false;

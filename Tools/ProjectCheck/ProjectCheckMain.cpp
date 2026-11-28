@@ -1,0 +1,527 @@
+// ECSEngineProjectCheck: headless verification of a real project.
+//
+//   ECSEngineProjectCheck <projectRoot>      (run from the engine root)
+//
+// Opens the project through the normal editor path (builds and loads the
+// scripts DLL), then for every scene and prefab:
+//
+//   1. Load      - no errors, no unknown components, no rejected field values.
+//   2. Counts    - loaded entities/components match the file.
+//   3. Fidelity  - every field value in the file survives load -> save,
+//                  comparing old string values to the new typed ones
+//                  ("5.000000" == 5, "x|y" == [x, y], "e|c" == {entity, component}).
+//   4. Stability - save -> reload -> save produces identical JSON.
+//
+// The project's own files are never written: round-trip saves go to
+// <project>/Generated/ProjectCheck/. Exit code 0 = all passed.
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "ComponentRegistry.h"
+#include "Engine.h"
+#include "Entity.h"
+#include "FieldJson.h"
+#include "Logger.h"
+#include "ReferenceLookup.h"
+#include "SceneFormat.h"
+#include "SceneManager.h"
+#include "nlohmann/json.hpp"
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace
+{
+    // ---- log capture ---------------------------------------------------------
+
+    struct LogCapture
+    {
+        std::vector<std::string> errors;
+        std::vector<std::string> warnings;
+
+        void Clear()
+        {
+            errors.clear();
+            warnings.clear();
+        }
+    };
+
+    LogCapture g_log;
+
+    // ---- report --------------------------------------------------------------
+
+    struct FileResult
+    {
+        std::string label;
+        std::vector<std::string> failures;
+        std::vector<std::string> notes;
+    };
+
+    // ---- file helpers --------------------------------------------------------
+
+    bool ReadJson(const fs::path &path, json &out, std::string &error)
+    {
+        std::ifstream file(path);
+        if (!file)
+        {
+            error = "cannot open";
+            return false;
+        }
+        try
+        {
+            file >> out;
+        }
+        catch (const json::exception &e)
+        {
+            error = e.what();
+            return false;
+        }
+        if (!SceneFormat::Migrate(out, error))
+            return false;
+        return true;
+    }
+
+    bool IsRegistered(const std::string &type)
+    {
+        return ComponentRegistry::get().GetAll().count(type) != 0;
+    }
+
+    // ---- semantic value comparison (legacy string vs typed) -------------------
+
+    bool NearlyEqual(double a, double b)
+    {
+        return std::fabs(a - b) <= 1e-4 * std::max(1.0, std::max(std::fabs(a), std::fabs(b)));
+    }
+
+    std::vector<std::string> Split(const std::string &s, char sep)
+    {
+        std::vector<std::string> parts;
+        std::stringstream ss(s);
+        std::string token;
+        while (std::getline(ss, token, sep))
+            parts.push_back(token);
+        return parts;
+    }
+
+    bool IsEmptyValue(const json &v)
+    {
+        return v.is_null() || (v.is_string() && (v.get<std::string>().empty() || v.get<std::string>() == "null")) ||
+               (v.is_array() && v.empty());
+    }
+
+    // True if `saved` (typed, v2) represents the same value as `original`
+    // (typed, or a v1 string).
+    bool SameValue(const json &original, const json &saved)
+    {
+        if (original == saved)
+            return true;
+        if (IsEmptyValue(original) && IsEmptyValue(saved))
+            return true;
+
+        if (original.is_number() && saved.is_number())
+            return NearlyEqual(original.get<double>(), saved.get<double>());
+
+        if (original.is_string())
+        {
+            const std::string text = original.get<std::string>();
+
+            if (saved.is_number())
+            {
+                float parsed = 0.f;
+                return FieldJson::ReadFloat(original, parsed) && NearlyEqual(parsed, saved.get<double>());
+            }
+            if (saved.is_boolean())
+            {
+                bool parsed = false;
+                return FieldJson::ReadBool(original, parsed) && parsed == saved.get<bool>();
+            }
+            if (saved.is_object())
+            {
+                std::string e, c;
+                return ReferenceLookup::ParseComponentRef(original, e, c) && saved.value("entity", "") == e &&
+                       saved.value("component", "") == c;
+            }
+            if (saved.is_array())
+            {
+                // "a;b;c" lists, or "x|y" vectors.
+                const char sep = (text.find(';') != std::string::npos || saved.empty() || saved[0].is_array() ||
+                                  saved[0].is_object() || saved[0].is_string() || saved[0].is_null())
+                                     ? ';'
+                                     : '|';
+                std::vector<std::string> parts = Split(text, sep);
+                if (sep == ';')
+                {
+                    // v1 lists skipped empty tokens on load.
+                    std::vector<std::string> nonEmpty;
+                    for (auto &p : parts)
+                        if (!p.empty() && p != "null")
+                            nonEmpty.push_back(p);
+                    parts = nonEmpty;
+                }
+                if (parts.size() != saved.size())
+                    return false;
+                for (size_t i = 0; i < parts.size(); ++i)
+                    if (!SameValue(json(parts[i]), saved[i]))
+                        return false;
+                return true;
+            }
+        }
+
+        if (original.is_boolean() && saved.is_boolean())
+            return original.get<bool>() == saved.get<bool>();
+
+        return false;
+    }
+
+    // ---- scene comparison ------------------------------------------------------
+
+    // Components of one entity in a migrated file, registered types only.
+    std::vector<const json *> RegisteredComponents(const json &entity)
+    {
+        std::vector<const json *> result;
+        if (!entity.contains("components") || !entity["components"].is_array())
+            return result;
+        for (const json &c : entity["components"])
+            if (c.contains("type") && c["type"].is_string() && IsRegistered(c["type"].get<std::string>()))
+                result.push_back(&c);
+        return result;
+    }
+
+    // Compares entity-by-entity (pairs given by the caller), component-by-component
+    // in order, and field-by-field.
+    void CompareEntities(const json &originalEntity, const json &savedEntity, const std::string &where, FileResult &result)
+    {
+        const auto originalComponents = RegisteredComponents(originalEntity);
+        const auto savedComponents = RegisteredComponents(savedEntity);
+
+        if (originalComponents.size() != savedComponents.size())
+        {
+            result.failures.push_back(where + ": " + std::to_string(originalComponents.size()) + " components in file, " +
+                                      std::to_string(savedComponents.size()) + " after load");
+            return;
+        }
+
+        // Pair components by type and occurrence (the 2nd BoxCollider in the
+        // file with the 2nd BoxCollider saved). Order only affects update
+        // order, and Transform is always first once loaded, so a different
+        // order is a note; the save->reload->save check still catches churn.
+        std::map<std::string, std::vector<const json *>> savedByType;
+        for (const json *c : savedComponents)
+            savedByType[(*c)["type"].get<std::string>()].push_back(c);
+        std::map<std::string, size_t> seen;
+
+        for (size_t i = 0; i < originalComponents.size(); ++i)
+        {
+            if ((*originalComponents[i])["type"] != (*savedComponents[i])["type"])
+            {
+                result.notes.push_back(where + ": component order differs from the file (normalised on save)");
+                break;
+            }
+        }
+
+        for (size_t i = 0; i < originalComponents.size(); ++i)
+        {
+            const json &o = *originalComponents[i];
+            const std::string type = o["type"].get<std::string>();
+            const std::string at = where + " / " + type;
+
+            auto &candidates = savedByType[type];
+            const size_t index = seen[type]++;
+            if (index >= candidates.size())
+            {
+                result.failures.push_back(at + ": missing after load");
+                continue;
+            }
+            const json &s = *candidates[index];
+
+            const json originalFields = o.contains("fields") && o["fields"].is_object() ? o["fields"] : json::object();
+            const json savedFields = s.contains("fields") && s["fields"].is_object() ? s["fields"] : json::object();
+
+            for (const auto &[name, value] : originalFields.items())
+            {
+                auto it = savedFields.find(name);
+                if (it == savedFields.end())
+                {
+                    result.notes.push_back(at + "." + name + ": in the file but no longer a field in code (dropped on save)");
+                    continue;
+                }
+                if (!SameValue(value, *it))
+                    result.failures.push_back(at + "." + name + ": file " + value.dump() + " -> saved " + it->dump());
+            }
+        }
+    }
+
+    // ---- engine helpers --------------------------------------------------------
+
+    void ClearScene()
+    {
+        Engine::get().GetManager()->DestroyAllEntities();
+        Engine::get().ProcessDestroyQueue();
+    }
+
+    size_t LiveEntityCount()
+    {
+        auto *manager = Engine::get().GetManager();
+        manager->ValidateAdded();
+        return manager->GetEntities().size();
+    }
+
+    void CollectLog(FileResult &result, const std::string &phase)
+    {
+        for (const auto &e : g_log.errors)
+            result.failures.push_back(phase + " error: " + e);
+        for (const auto &w : g_log.warnings)
+        {
+            // Unknown components and rejected values are real problems.
+            const bool serious = w.find("Unknown component") != std::string::npos || w.find("Field '") != std::string::npos;
+            (serious ? result.failures : result.notes).push_back(phase + " warning: " + w);
+        }
+        g_log.Clear();
+    }
+
+    // Save the current scene to `path`, return the parsed result.
+    bool SaveAndRead(const fs::path &path, json &out, FileResult &result)
+    {
+        fs::create_directories(path.parent_path());
+        Engine::get().Save(path.string());
+        std::string error;
+        if (!ReadJson(path, out, error))
+        {
+            result.failures.push_back("could not read back " + path.filename().string() + ": " + error);
+            return false;
+        }
+        return true;
+    }
+
+    // save -> reload -> save must be identical.
+    void CheckStable(const json &firstSave, const fs::path &firstPath, const fs::path &secondPath, FileResult &result)
+    {
+        ClearScene();
+        g_log.Clear();
+        if (!Engine::get().Load(firstPath.string()))
+            result.failures.push_back("re-loading the saved copy failed");
+        CollectLog(result, "reload");
+
+        json secondSave;
+        if (!SaveAndRead(secondPath, secondSave, result))
+            return;
+        if (secondSave != firstSave)
+            result.failures.push_back("save -> reload -> save is not stable (" + firstPath.filename().string() + " vs " +
+                                      secondPath.filename().string() + ")");
+    }
+
+    // ---- per-file checks -------------------------------------------------------
+
+    FileResult CheckScene(const std::string &sceneName, const fs::path &outDir)
+    {
+        FileResult result;
+        result.label = "scene  " + sceneName;
+
+        const fs::path file = SceneManager::get().GetSceneDirectory() / (sceneName + ".scene");
+        json original;
+        std::string error;
+        if (!ReadJson(file, original, error))
+        {
+            result.failures.push_back("cannot parse: " + error);
+            return result;
+        }
+
+        ClearScene();
+        g_log.Clear();
+        SceneManager::get().LoadScene(sceneName, SceneLoadMode::Replace);
+        CollectLog(result, "load");
+
+        const size_t expected = original["entities"].size();
+        const size_t loaded = LiveEntityCount();
+        if (loaded != expected)
+            result.failures.push_back(std::to_string(expected) + " entities in file, " + std::to_string(loaded) + " loaded");
+
+        json firstSave;
+        const fs::path firstPath = outDir / (sceneName + ".1.scene");
+        if (!SaveAndRead(firstPath, firstSave, result))
+            return result;
+
+        // Pair entities by GUID (scenes keep their GUIDs).
+        std::map<std::string, const json *> savedByGuid;
+        for (const json &e : firstSave["entities"])
+            savedByGuid[e.value("guid", "")] = &e;
+
+        for (const json &e : original["entities"])
+        {
+            const std::string guid = e.value("guid", "");
+            const std::string where = "'" + e.value("name", "?") + "'";
+            auto it = savedByGuid.find(guid);
+            if (it == savedByGuid.end())
+            {
+                result.failures.push_back(where + ": entity missing after load");
+                continue;
+            }
+            if (it->second->value("parent", "") != e.value("parent", ""))
+                result.failures.push_back(where + ": parent changed");
+            CompareEntities(e, *it->second, where, result);
+        }
+
+        CheckStable(firstSave, firstPath, outDir / (sceneName + ".2.scene"), result);
+        return result;
+    }
+
+    size_t CountHierarchy(Entity *root)
+    {
+        size_t count = 1;
+        for (Entity *child : root->GetChildren())
+            if (child)
+                count += CountHierarchy(child);
+        return count;
+    }
+
+    FileResult CheckPrefab(const fs::path &file, const fs::path &outDir)
+    {
+        FileResult result;
+        result.label = "prefab " + file.filename().string();
+
+        json original;
+        std::string error;
+        if (!ReadJson(file, original, error))
+        {
+            result.failures.push_back("cannot parse: " + error);
+            return result;
+        }
+
+        ClearScene();
+        g_log.Clear();
+        Entity *root = Engine::get().SpawnPrefab(file.string(), Vector2F(0, 0));
+        CollectLog(result, "spawn");
+
+        if (!root)
+        {
+            result.failures.push_back("SpawnPrefab returned nothing");
+            return result;
+        }
+
+        const size_t expected = original["entities"].size();
+        const size_t spawned = CountHierarchy(root);
+        if (spawned != expected)
+            result.failures.push_back(std::to_string(expected) + " entities in prefab, " + std::to_string(spawned) + " spawned");
+
+        json firstSave;
+        const std::string stem = file.stem().string();
+        const fs::path firstPath = outDir / ("prefab_" + stem + ".1.scene");
+        if (!SaveAndRead(firstPath, firstSave, result))
+            return result;
+
+        // Prefab instances get fresh GUIDs, so pair the root by the GUID we got
+        // back and compare it with the file's first (root) entity.
+        const json *savedRoot = nullptr;
+        for (const json &e : firstSave["entities"])
+            if (e.value("guid", "") == root->GetGUID())
+                savedRoot = &e;
+
+        if (!savedRoot)
+            result.failures.push_back("spawned root not found in saved scene");
+        else if (!original["entities"].empty())
+        {
+            // Root position is overwritten by SpawnPrefab; compare everything else.
+            json fileRoot = original["entities"][0];
+            json rootCopy = *savedRoot;
+            for (json *e : {&fileRoot, &rootCopy})
+                for (json &c : (*e)["components"])
+                    if (c.value("type", "") == "Transform" && c.contains("fields"))
+                    {
+                        c["fields"].erase("position.x");
+                        c["fields"].erase("position.y");
+                    }
+            CompareEntities(fileRoot, rootCopy, "root '" + root->GetName() + "'", result);
+        }
+
+        CheckStable(firstSave, firstPath, outDir / ("prefab_" + stem + ".2.scene"), result);
+        return result;
+    }
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc != 2)
+    {
+        std::cerr << "usage: ECSEngineProjectCheck <projectRoot>   (run from the engine root)\n";
+        return 2;
+    }
+
+    const fs::path projectRoot = fs::absolute(argv[1]);
+    if (!fs::is_directory(projectRoot))
+    {
+        std::cerr << "not a directory: " << projectRoot.string() << "\n";
+        return 2;
+    }
+
+    Engine &engine = Engine::get();
+    engine.InitHeadless();
+
+    Logger::get().SetCallback([](LogLevel level, const std::string &message) {
+        if (level == LogLevel::Error)
+            g_log.errors.push_back(message);
+        else if (level == LogLevel::Warning)
+            g_log.warnings.push_back(message);
+    });
+
+    std::vector<FileResult> results;
+
+    {
+        FileResult open;
+        open.label = "open   project (build + load scripts)";
+        if (!engine.OpenProject(projectRoot.string()))
+            open.failures.push_back("OpenProject failed");
+        CollectLog(open, "open");
+        results.push_back(open);
+    }
+
+    if (results.back().failures.empty())
+    {
+        const fs::path outDir = SceneManager::get().ResolveProjectPath("Generated/ProjectCheck");
+        fs::remove_all(outDir);
+
+        for (const std::string &scene : SceneManager::get().GetAvailableScenes())
+            results.push_back(CheckScene(scene, outDir));
+
+        std::vector<fs::path> prefabs;
+        for (const auto &entry : fs::directory_iterator(SceneManager::get().GetPrefabDirectory()))
+            if (entry.path().extension() == ".prefab")
+                prefabs.push_back(entry.path());
+        std::sort(prefabs.begin(), prefabs.end());
+        for (const fs::path &prefab : prefabs)
+            results.push_back(CheckPrefab(prefab, outDir));
+
+        ClearScene();
+    }
+
+    Logger::get().SetCallback(nullptr);
+    engine.Shutdown();
+
+    // ---- report ----
+    int failed = 0;
+    std::cout << "\n================ Project check: " << projectRoot.string() << " ================\n";
+    for (const auto &r : results)
+    {
+        const bool ok = r.failures.empty();
+        failed += ok ? 0 : 1;
+        std::cout << (ok ? "PASS  " : "FAIL  ") << r.label;
+        if (!r.notes.empty())
+            std::cout << "   (" << r.notes.size() << " note" << (r.notes.size() == 1 ? "" : "s") << ")";
+        std::cout << "\n";
+        for (const auto &f : r.failures)
+            std::cout << "        x " << f << "\n";
+        for (const auto &n : r.notes)
+            std::cout << "        - " << n << "\n";
+    }
+    std::cout << "\n" << (results.size() - failed) << "/" << results.size() << " passed\n";
+
+    return failed == 0 ? 0 : 1;
+}

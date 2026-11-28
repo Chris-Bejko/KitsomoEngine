@@ -89,11 +89,12 @@ void EntityManager::fixedUpdate(float fixedDt)
 
 void EntityManager::ValidateAdded()
 {
-	while (to_add.size() > 0)
-	{
-		entities.push_back(std::move(to_add.back()));
-		to_add.pop_back();
-	}
+	// Keep spawn order (taking from the back reversed it: every save flipped
+	// the entity order in the file, and with it draw order within a layer).
+	std::vector<std::unique_ptr<Entity>> pending;
+	pending.swap(to_add);
+	for (auto &entity : pending)
+		entities.push_back(std::move(entity));
 }
 
 void EntityManager::ValidateRemoved()

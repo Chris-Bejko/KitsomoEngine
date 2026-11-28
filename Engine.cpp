@@ -118,6 +118,20 @@ void Engine::Init()
 	isRunning = true;
 }
 
+void Engine::InitHeadless()
+{
+	window = std::make_unique<sf::RenderWindow>(sf::VideoMode(SCREEN_WIDTH, SCREEN_HEIGHT), "Kitsomo (headless)", sf::Style::None);
+	window->setVisible(false);
+
+	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
+	manager = std::make_unique<EntityManager>();
+	projectModuleLoader = std::make_unique<ProjectModuleLoader>();
+	SceneManager::get().Init();
+	AssetManager::get().loadFont("dmPrison", "Assets/fonts/Domestic Prison.ttf");
+	RegisterComponents();
+	isRunning = true;
+}
+
 void Engine::Shutdown()
 {
 	if (isShutDown)
@@ -715,8 +729,14 @@ Entity *Engine::SpawnPrefab(const std::string &prefabName, Vector2F position)
 
 	root->transform->position = position;
 
-	for (Entity *ent : created)
-		ent->Awake();
+	// Awake is gameplay: only while the game runs. (In edit mode this used to
+	// run scripts when a prefab was dragged into the scene, e.g. Player's
+	// Awake spawned an extra entity, and then Play ran Awake a second time.)
+	if (!isEngine)
+	{
+		for (Entity *ent : created)
+			ent->Awake();
+	}
 
 	LOG_INFO("Spawned prefab with name '", root->GetName().c_str(), "' at ", position.x, ", ", position.y);
 
@@ -1412,6 +1432,11 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 
 		for (const auto &c : e.GetComponents())
 		{
+			// Every Entity creates its own EditorSprite; old prefab files also
+			// stored one. Skip it quietly instead of warning "unknown".
+			if (c.GetType() == "EditorSprite")
+				continue;
+
 			auto it = componentRegistry.find(c.GetType());
 
 			if (it != componentRegistry.end())
@@ -1435,6 +1460,30 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 	manager->ValidateAdded();
 	for (Entity *ent : created)
 		ent->ValidateAddedComponents();
+
+	// PASS 2b: Saved values win over defaults. A component's Init() may set
+	// another component's values (e.g. FloorSquare::Init sets the Transform
+	// scale); if it was added after that component's fields were applied, it
+	// silently overwrote the saved value, so the result depended on component
+	// order in the file. Re-apply every saved field now that all exist.
+	for (size_t i = 0; i < entities.size(); ++i)
+	{
+		Entity *ent = created[i];
+		for (const auto &serialized : entities[i].GetComponents())
+		{
+			if (serialized.GetGUID().empty())
+				continue;
+			Component *component = ent->TryGetComponent<Component>(serialized.GetGUID());
+			if (!component)
+				continue;
+			for (const auto &field : component->GetSerializedFields())
+			{
+				auto it = serialized.GetFields().find(field->GetName());
+				if (it != serialized.GetFields().end())
+					field->Deserialize(it->second);
+			}
+		}
+	}
 
 	// PASS 3: Resolve entity/component pointers of the new entities.
 	for (Entity *ent : created)

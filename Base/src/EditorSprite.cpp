@@ -11,14 +11,23 @@
 REGISTER_COMPONENT(EditorSprite)
 bool EditorSprite::Init()
 {
-    std::string textureId = "Assets/Textures/editor_entity.png"; // default editor icon
+    // The icon only matters in the editor; the exported game ships without it.
+    if (!Engine::get().isEngine)
+        return true;
+
+    // Editor asset: lives in the ENGINE's Assets folder, not the project's.
+    // (This used to load via the project path but look up via the engine path,
+    // so it always failed.)
+    std::string textureId = "Assets/Textures/editor_entity.png";
     _texture.SetPath(textureId);
-    AssetManager::get().loadTexture(_texture.GetPath());
-    texture = AssetManager::get().getTexture(_texture.GetPath(), true);
-    if(!texture)
-        return false;
-    // AssetManager::get().loadTexture(textureId, textureId + ".png");
-    // texture = AssetManager::get().getTexture(textureId);
+    AssetManager::get().loadTexture(_texture.GetPath(), /*isEditorAsset=*/true);
+    texture = AssetManager::get().getTexture(_texture.GetPath(), /*isEditorAsset=*/true);
+
+    // A missing icon must not disable the component: it also does scene-view
+    // click selection, which works from the entity's Sprite/UIRect bounds.
+    if (!texture)
+        return true;
+
     sprite.setTexture(*texture);
     sprite.setOrigin((sf::Vector2f)texture->getSize() / 2.f);
     sprite.setScale(0.05f, 0.05f);
@@ -27,8 +36,8 @@ bool EditorSprite::Init()
 
 void EditorSprite::draw()
 {
-    if (!Engine::get().isEngine)
-        return; // invisible in play mode
+    if (!Engine::get().isEngine || !showIcon)
+        return; // invisible in play mode, and for entities that draw themselves
     Engine::get().GetWindow().draw(sprite);
 }
 void EditorSprite::updateEngine(float dt)
@@ -62,9 +71,18 @@ void EditorSprite::updateEngine(float dt)
         sprite.setPosition(worldPos.x, worldPos.y);
     }
 
-    sprite.setScale(entity->transform->scale.x * 0.01f,
-                    entity->transform->scale.y * 0.01f);
-    sprite.setRotation(entity->transform->GetWorldRotation());
+    // Fixed on-screen size: scaling the icon by the entity's transform made it
+    // huge for entities with big scales (e.g. a UI text scaled 109x59), and
+    // it is a marker, not part of the entity's look.
+    showIcon = texture != nullptr && !isUI && !entity->HasComponent<Sprite>();
+    if (texture)
+    {
+        sf::RenderWindow &window = Engine::get().GetWindow();
+        const float worldUnitsPerPixel = window.getView().getSize().x / static_cast<float>(window.getSize().x);
+        const float scale = kIconPixels * worldUnitsPerPixel / static_cast<float>(texture->getSize().x);
+        sprite.setScale(scale, scale);
+    }
+    sprite.setRotation(0.f);
 
     if (entity->HasComponentOfType<Collider>() &&
         entity->GetComponentOfType<Collider>()->editMode)

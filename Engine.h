@@ -35,6 +35,10 @@ public:
     void Quit();
     void Init();
 
+    // For tools and tests: the world without the editor UI. A hidden window
+    // (textures need a GL context), no ImGui, no dialogs. Pair with Shutdown().
+    void InitHeadless();
+
     // Tears the engine down in a defined order. Call once after the main loop
     // exits (editor and runtime). Safe to call more than once.
     void Shutdown();

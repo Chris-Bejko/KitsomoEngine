@@ -178,12 +178,13 @@ void Entity::Awake()
 
 void Entity::ValidateAddedComponents()
 {
-
-	while (!to_Add.empty())
-	{
-		components.push_back(std::move(to_Add.back()));
-		to_Add.pop_back();
-	}
+	// Keep the order components were added in. (This used to take them from
+	// the back, reversing the order on every load, so every save flipped the
+	// component order in the file and update order changed between runs.)
+	std::vector<std::unique_ptr<Component>> pending;
+	pending.swap(to_Add);
+	for (auto &component : pending)
+		components.push_back(std::move(component));
 }
 void Entity::Draw()
 {

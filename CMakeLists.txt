@@ -203,15 +203,23 @@ if(BUILD_TESTING)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)
-    # Copy SFML DLLs next to exe so they're found at runtime
+    # Headless check of a real project: loads and round-trips every scene and
+    # prefab. Run from the engine root:
+    #   build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets"
+    add_executable(ECSEngineProjectCheck Tools/ProjectCheck/ProjectCheckMain.cpp)
+    target_link_libraries(ECSEngineProjectCheck PRIVATE ECSEngineCore)
+
+    # Copy SFML DLLs next to the executables so they're found at runtime
     set(SFML_BIN_DIR "${CMAKE_SOURCE_DIR}/bin")
-    add_custom_command(TARGET ECSEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${SFML_BIN_DIR}/sfml-graphics-d-2.dll"
-            "${SFML_BIN_DIR}/sfml-window-d-2.dll"
-            "${SFML_BIN_DIR}/sfml-system-d-2.dll"
-            "${SFML_BIN_DIR}/sfml-audio-d-2.dll"
-            "${SFML_BIN_DIR}/OpenAL32.dll"
-            $<TARGET_FILE_DIR:ECSEngine>
-    )
+    foreach(exe_target ECSEngine ECSEngineProjectCheck)
+        add_custom_command(TARGET ${exe_target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SFML_BIN_DIR}/sfml-graphics-d-2.dll"
+                "${SFML_BIN_DIR}/sfml-window-d-2.dll"
+                "${SFML_BIN_DIR}/sfml-system-d-2.dll"
+                "${SFML_BIN_DIR}/sfml-audio-d-2.dll"
+                "${SFML_BIN_DIR}/OpenAL32.dll"
+                $<TARGET_FILE_DIR:${exe_target}>
+        )
+    endforeach()
 endif()
