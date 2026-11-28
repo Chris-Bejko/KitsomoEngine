@@ -73,6 +73,20 @@ void EntityManager::update(float dt)
 	ValidateRemoved();
 }
 
+void EntityManager::fixedUpdate(float fixedDt)
+{
+	ValidateAdded();
+	for (size_t i = 0; i < entities.size(); ++i)
+	{
+		if (!entities[i] || entities[i]->IsPendingDestroy())
+			continue;
+		if (!entities[i]->IsActiveInHierarchy())
+			continue;
+		entities[i]->FixedUpdate(fixedDt);
+	}
+	ValidateRemoved();
+}
+
 void EntityManager::ValidateAdded()
 {
 	while (to_add.size() > 0)
@@ -85,8 +99,13 @@ void EntityManager::ValidateAdded()
 void EntityManager::ValidateRemoved()
 {
 	for (auto &e : entities)
+	{
 		if (e && e->IsPendingDestroy())
+		{
 			e->NotifyDestroy();
+			ForgetEntity(e.get());
+		}
+	}
 
 	entities.erase(std::remove_if(entities.begin(), entities.end(),
 								  [](const std::unique_ptr<Entity> &entity)
@@ -142,9 +161,28 @@ void EntityManager::NotifyAllDestroy()
 			e->NotifyDestroy();
 }
 
+void EntityManager::ForgetEntity(Entity *e)
+{
+	// Everything the manager tracks by raw pointer must let go of an entity
+	// before it is deleted.
+	if (selectedEntity == e)
+		SetSelectedEntity(nullptr);
+	if (dragHoveredEntity == e)
+		dragHoveredEntity = nullptr;
+	RemoveCollisionPairsForEntity(e);
+}
+
+void EntityManager::ForgetAll()
+{
+	SetSelectedEntity(nullptr);
+	dragHoveredEntity = nullptr;
+	activeCollisionPairs.clear();
+}
+
 void EntityManager::ClearAllEntities()
 {
 	NotifyAllDestroy();
+	ForgetAll();
 	entities.clear();
 	to_add.clear();
 }
@@ -152,6 +190,7 @@ void EntityManager::ClearAllEntities()
 void EntityManager::DestroyAllEntities()
 {
 	NotifyAllDestroy();
+	ForgetAll();
 
 	for (auto &e : entities)
 	{
@@ -330,6 +369,15 @@ void EntityManager::refresh()
 
 void EntityManager::RemoveEntityByGUID(const std::string &guid)
 {
+	for (auto &e : entities)
+	{
+		if (e && e->GetGUID() == guid)
+		{
+			e->NotifyDestroy();
+			ForgetEntity(e.get());
+		}
+	}
+
 	entities.erase(
 		std::remove_if(entities.begin(), entities.end(),
 					   [&guid](const std::unique_ptr<Entity> &e)

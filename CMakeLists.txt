@@ -191,6 +191,8 @@ if(BUILD_TESTING)
     add_engine_unit_test(Registry.TypeNameUsesRegisteredNameOrStripsPrefix)
     add_engine_unit_test(Registry.ProjectTypesAreDroppedButIdsAreKept)
     add_engine_unit_test(Prefab.InstancesGetUniqueGuidsAndInternalRefs)
+    add_engine_unit_test(Timestep.RunsStepsIndependentOfFrameRate)
+    add_engine_unit_test(Timestep.CapsStepsAndDropsBacklog)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)

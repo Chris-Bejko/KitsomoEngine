@@ -8,6 +8,7 @@
 #include "GizmoSystem.h"
 #include "ImguiHandler.h"
 #include "Logger.h"
+#include "Rigidbody.h"
 
 DECLARE_COMPONENT_RULES(Sprite, false)
 REGISTER_COMPONENT(Sprite)
@@ -62,7 +63,43 @@ void Sprite::OnFieldChanged(
 
 void Sprite::draw()
 {
+    SyncTransform();
+
+    // Optional render interpolation for physics bodies: draw between the last
+    // two physics positions so motion is smooth above the 60 Hz physics rate.
+    // Only the drawn pose changes; the sprite is put back afterwards so bounds
+    // queries keep seeing the real physics position.
+    if (entity && !Engine::get().isEngine)
+    {
+        if (auto *rb = entity->TryGetComponent<Rigidbody>())
+        {
+            Vector2F drawPos;
+            if (rb->GetInterpolatedPosition(Engine::get().GetFixedAlpha(), drawPos))
+            {
+                const sf::Vector2f realPos = sprite.getPosition();
+                sprite.setPosition(drawPos.x, drawPos.y);
+                Engine::get().Draw(this);
+                sprite.setPosition(realPos);
+                return;
+            }
+        }
+    }
+
     Engine::get().Draw(this);
+}
+
+void Sprite::SyncTransform()
+{
+    if (entity == nullptr || entity->transform == nullptr)
+        return;
+
+    auto worldPos = entity->transform->GetWorldPosition();
+    auto worldRot = entity->transform->GetWorldRotation();
+    auto worldScale = entity->transform->GetWorldScale();
+
+    sprite.setPosition(worldPos.x, worldPos.y);
+    sprite.setRotation(worldRot);
+    sprite.setScale(worldScale.x, worldScale.y);
 }
 
 void Sprite::update(float dt)
@@ -76,13 +113,7 @@ void Sprite::update(float dt)
     if (texture != nullptr)
         sprite.setTexture(*texture);
 
-    auto worldPos = entity->transform->GetWorldPosition();
-    auto worldRot = entity->transform->GetWorldRotation();
-    auto worldScale = entity->transform->GetWorldScale();
-
-    sprite.setPosition(worldPos.x, worldPos.y);
-    sprite.setRotation(worldRot);
-    sprite.setScale(worldScale.x, worldScale.y);
+    SyncTransform();
 }
 
 void Sprite::updateEngine(float dt)
@@ -107,12 +138,14 @@ sf::Vector2f Sprite::GetScale()
 
 sf::FloatRect Sprite::GetGlobalBounds()
 {
+    SyncTransform();
     return sprite.getGlobalBounds();
 }
 
 sf::FloatRect Sprite::TranslateHitbox(
     sf::FloatRect &hitbox)
 {
+    SyncTransform();
     return sprite.getTransform().transformRect(hitbox);
 }
 

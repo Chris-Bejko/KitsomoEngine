@@ -91,18 +91,9 @@ Entity::~Entity()
 		transform->SetParent(nullptr);
 	}
 
-	if (Engine::get().GetManager())
-	{
-		if (Engine::get().GetManager()->GetSelectedEntity() == this)
-		{
-			Engine::get().GetManager()->SetSelectedEntity(nullptr);
-		}
-		if (Engine::get().GetManager()->GetDragHoveredEntity() == this)
-		{
-			Engine::get().GetManager()->SetDragHoveredEntity(nullptr);
-		}
-		Engine::get().GetManager()->RemoveCollisionPairsForEntity(this);
-	}
+	// Selection, drag-hover and collision-pair cleanup is the EntityManager's
+	// job (EntityManager::ForgetEntity), done before it deletes an entity, so
+	// destroying an Entity never reaches back into the Engine singleton.
 }
 
 std::vector<SerializedComponent> Entity::GetSerializedComponents()
@@ -205,6 +196,15 @@ void Entity::Update(float dt)
 	for (auto &comp : components)
 	{
 		comp->update(dt);
+	}
+}
+
+void Entity::FixedUpdate(float fixedDt)
+{
+	ValidateAddedComponents();
+	for (auto &comp : components)
+	{
+		comp->fixedUpdate(fixedDt);
 	}
 }
 

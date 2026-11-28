@@ -26,6 +26,11 @@ public:
 
 	virtual void draw() {}
 	virtual void update(float dt) {}
+
+	// Physics tick: called at a fixed rate (Engine::GetFixedDeltaTime(), 60 Hz)
+	// zero or more times per frame, before update(). Put anything that must be
+	// frame-rate independent here (forces, velocities, physics movement).
+	virtual void fixedUpdate(float fixedDt) {}
 	virtual void updateEngine(float dt) {}
 	virtual const std::vector<std::unique_ptr<SerializedField>> &
 	GetSerializedFields() const

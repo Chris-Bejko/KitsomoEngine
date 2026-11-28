@@ -10,6 +10,7 @@
 #include "SystemManager.h"
 #include "Vector2.h"
 #include "GUIDRemap.h"
+#include "FixedTimestep.h"
 
 #include <cmath>
 #include <cstring>
@@ -576,6 +577,57 @@ namespace
         CHECK(testName, fields.at("speed") == "5");
     }
 
+    void FixedTimestepRunsStepsIndependentOfFrameRate()
+    {
+        const char* testName = "Timestep.RunsStepsIndependentOfFrameRate";
+
+        // Use a power-of-two step so the float sums are exact.
+        const float step = 1.f / 64.f;
+
+        // 1 second at 256 fps and at 32 fps must both produce 64 steps.
+        FixedTimestep fast(step, 5);
+        int fastSteps = 0;
+        for (int i = 0; i < 256; ++i)
+            fastSteps += fast.Advance(1.f / 256.f);
+
+        FixedTimestep slow(step, 5);
+        int slowSteps = 0;
+        for (int i = 0; i < 32; ++i)
+            slowSteps += slow.Advance(1.f / 32.f);
+
+        CHECK(testName, fastSteps == 64);
+        CHECK(testName, slowSteps == 64);
+
+        // Partial step accumulates and is reported as alpha.
+        FixedTimestep partial(step, 5);
+        CHECK(testName, partial.Advance(step / 2.f) == 0);
+        CHECK(testName, NearlyEqual(partial.Alpha(), 0.5f));
+        CHECK(testName, partial.Advance(step / 2.f) == 1);
+        CHECK(testName, NearlyEqual(partial.Alpha(), 0.f));
+    }
+
+    void FixedTimestepCapsStepsAndDropsBacklog()
+    {
+        const char* testName = "Timestep.CapsStepsAndDropsBacklog";
+        const float step = 1.f / 64.f;
+
+        // A 1-second hitch would be 64 steps; it is capped and the rest dropped.
+        FixedTimestep timestep(step, 5);
+        CHECK(testName, timestep.Advance(1.f) == 5);
+        CHECK(testName, timestep.Alpha() < 1.f);
+        CHECK(testName, timestep.Advance(0.f) == 0);
+
+        // Negative/zero frame times never step; Reset clears progress.
+        CHECK(testName, timestep.Advance(-1.f) == 0);
+        timestep.Advance(step * 0.75f);
+        timestep.Reset();
+        CHECK(testName, NearlyEqual(timestep.Alpha(), 0.f));
+
+        // Invalid steps are ignored.
+        timestep.SetStep(0.f);
+        CHECK(testName, NearlyEqual(timestep.GetStep(), step));
+    }
+
     struct TestCase
     {
         const char* name;
@@ -602,6 +654,8 @@ namespace
         {"Registry.TypeNameUsesRegisteredNameOrStripsPrefix", TypeNameUsesRegisteredNameOrStripsPrefix},
         {"Registry.ProjectTypesAreDroppedButIdsAreKept", ProjectTypesAreDroppedButIdsAreKept},
         {"Prefab.InstancesGetUniqueGuidsAndInternalRefs", PrefabInstancesGetUniqueGuids},
+        {"Timestep.RunsStepsIndependentOfFrameRate", FixedTimestepRunsStepsIndependentOfFrameRate},
+        {"Timestep.CapsStepsAndDropsBacklog", FixedTimestepCapsStepsAndDropsBacklog},
     };
 
     bool RunTest(const TestCase& testCase)

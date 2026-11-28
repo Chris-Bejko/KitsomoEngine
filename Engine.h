@@ -9,6 +9,7 @@
 #include "SerializedComponent.h"
 #include "SerializedEntity.h"
 #include "Prefab.h"
+#include "FixedTimestep.h"
 class ProjectModuleLoader;
 class Sprite;
 using ComponentFactory = std::function<void(Entity *, const SerializedComponent &)>;
@@ -30,9 +31,13 @@ public:
     Engine();
     ~Engine();
 
+    // Asks the main loop to stop. Teardown happens in Shutdown().
     void Quit();
     void Init();
-    void Clean();
+
+    // Tears the engine down in a defined order. Call once after the main loop
+    // exits (editor and runtime). Safe to call more than once.
+    void Shutdown();
 
     void Render();
 
@@ -79,6 +84,15 @@ public:
     void SavePrefab(Entity *entity);
     bool LoadPrefab(std::string prefabName);
     float GetDt() { return dt; }
+
+    // Fixed physics tick (seconds). fixedUpdate() and collisions run at this
+    // rate regardless of frame rate.
+    float GetFixedDeltaTime() const { return fixedTimestep.GetStep(); }
+    void SetFixedDeltaTime(float seconds);
+
+    // How far (0..1) the current frame is between the last physics step and
+    // the next one. Used for render interpolation.
+    float GetFixedAlpha() const { return fixedTimestep.Alpha(); }
     void UpdateEditorCamera(float dt);
     void RegisterComponents();
     // Creates the entities and returns them (in input order).
@@ -116,6 +130,14 @@ public:
     void Draw(Sprite *sprite);
 private:
     void ProcessHotReloading();
+
+    // One gameplay frame: N fixed steps (fixedUpdate + collisions), then the
+    // variable update. Shared by editor play mode and the runtime.
+    void StepGameplay(float frameDt);
+    void ResetFixedTimestep() { fixedTimestep.Reset(); }
+
+    // 60 Hz physics, at most 5 steps per frame (see FixedTimestep).
+    FixedTimestep fixedTimestep{1.f / 60.f, 5};
     std::vector<SerializedEntity> SnapshotScene();
 
     // In-memory scene kept across a script reload (see ReloadProjectScripts).
@@ -127,10 +149,13 @@ private:
     sf::Vector2f editorDragStart;
     EngineState currentState;
     EngineState previousState;
-    EntityManager *manager;
-    bool isRunning;
-    sf::RenderWindow *window;
-    InputSystem *inputSystem;
+    // Owned. Shutdown() destroys these explicitly in a defined order, so
+    // member declaration order does not matter.
+    std::unique_ptr<EntityManager> manager;
+    bool isRunning = false;
+    bool isShutDown = false;
+    bool imguiInitialized = false;
+    std::unique_ptr<sf::RenderWindow> window;
     sf::Clock deltaClock;
     float dt = 1.f;
     std::vector<std::string> destroyQueue;

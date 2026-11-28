@@ -14,7 +14,8 @@ public:
 
     bool Init() override final;
 
-    void update(float dt) override final;
+    // Integration runs on the fixed physics tick.
+    void fixedUpdate(float fixedDt) override final;
     
     void SetForce(const Vector2F force);
     void SetForce(float x, float y);
@@ -47,6 +48,20 @@ public:
     void SetKinematic(bool k) { isKinematic = k; }
 
     bool UsesGravity() { return useGravity; }
+
+    // Render-only smoothing: draw between the last two physics positions.
+    // Enable for bodies moved only by physics (e.g. bullets). Leave off for
+    // bodies a script also moves in update(), or they will jitter.
+    bool GetInterpolate() const { return interpolate; }
+    void SetInterpolate(bool value) { interpolate = value; }
+
+    // World position to draw at, blended by alpha in [0,1] between the
+    // position before the last physics step and the current one. Returns
+    // false until the body has taken a physics step.
+    bool GetInterpolatedPosition(float alpha, Vector2F &out);
+
+    // Call after teleporting a body so it doesn't streak from the old spot.
+    void ResetInterpolation() { hasPreviousPosition = false; }
     void SetUseGravity(bool g) { useGravity = g; }
 
 
@@ -58,6 +73,10 @@ private:
     bool isStatic = false;
     bool isKinematic = false;
     bool useGravity = true;
+    bool interpolate = false;
+
+    Vector2F previousPosition;
+    bool hasPreviousPosition = false;
 
 
     Vector2F drag = Vector2F();

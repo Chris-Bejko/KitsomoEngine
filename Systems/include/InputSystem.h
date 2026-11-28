@@ -26,18 +26,8 @@ public:
     {
         return KeyDown[id];
     }
-    inline static InputSystem& get()
-    {
-        if (s_instance == nullptr)
-        {
-            s_instance = new InputSystem();
-        }
-
-        return *s_instance;
-    }
 
 private:
-    static InputSystem* s_instance;
 
     std::map<std::string, bool> KeyPressed;
 

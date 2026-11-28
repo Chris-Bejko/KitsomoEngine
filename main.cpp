@@ -19,7 +19,7 @@ int main()
         engine.Render();
     }
     LOG_INFO("EXITING");
-    ImGui::SFML::Shutdown();
+    engine.Shutdown();
 
     return 0;
 }

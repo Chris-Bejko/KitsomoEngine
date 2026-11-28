@@ -16,6 +16,7 @@ public:
 	void draw();
 	void updateEngine(float dt);
 	void update(float dt);
+	void fixedUpdate(float fixedDt);
 	void refresh();
 	void Awake();
 	void Collisions();
@@ -62,6 +63,11 @@ public:
 	void ClearAllEntities();
 	void NotifyAllDestroy();
 private:
+	// Drop the manager's raw-pointer references (selection, drag hover,
+	// collision pairs) to an entity about to be deleted.
+	void ForgetEntity(Entity *e);
+	void ForgetAll();
+
 	// Track active collision pairs to ensure OnTriggerEnter/Stay/Exit called correctly
 	std::set<std::pair<Collider *, Collider *>> activeCollisionPairs;
 

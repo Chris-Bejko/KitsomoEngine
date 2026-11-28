@@ -262,6 +262,8 @@ int main()
         engine.RenderRuntime();
     }
 
+    engine.Shutdown();
+
     return 0;
 }
 )";

@@ -26,6 +26,8 @@
 #include "EventSystem.h"
 #include "GUIDRemap.h"
 #include <unordered_map>
+#include <algorithm>
+#include <cmath>
 
 using json = nlohmann::json;
 
@@ -43,6 +45,16 @@ Engine::Engine()
 
 Engine::~Engine()
 {
+	// Engine is a function-local static constructed first, so it is destroyed
+	// LAST at exit: after Logger, ConsoleManager, the registries, etc. Tearing
+	// entities or the scripts DLL down here would touch already-destroyed
+	// objects, so if Shutdown() was never called, deliberately leak instead.
+	if (!isShutDown)
+	{
+		(void)manager.release();
+		(void)window.release();
+		(void)projectModuleLoader.release();
+	}
 }
 
 Engine &Engine::get()
@@ -67,7 +79,7 @@ void Engine::SubscribeEvents()
 }
 void Engine::Init()
 {
-	this->window = new sf::RenderWindow(sf::VideoMode(1280, 720), "SFML works!");
+	window = std::make_unique<sf::RenderWindow>(sf::VideoMode(1280, 720), "SFML works!");
 	window->setFramerateLimit(1000);
 	if (!ImGui::SFML::Init(GetWindow()))
 	{
@@ -75,6 +87,7 @@ void Engine::Init()
 	}
 	else
 	{
+		imguiInitialized = true;
 		LOG_INFO("Window initialized");
 	}
 	ImguiHandler::ApplyEditorStyle();
@@ -91,11 +104,9 @@ void Engine::Init()
     }
 
     ConsoleManager::get().AddToConsole(message, level); });
-	auto inputSystem = new InputSystem();
-	this->inputSystem = inputSystem;
-	SystemsManager::get().AddSystem(inputSystem);
+	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
 	// To Do: Extract functions to make this a bit clearer.. should the engine be responsible for assigning dialogs, or the dialog system itself? Or the dialogs should autoregister themselves like components do? Hmm.
-	manager = new EntityManager();
+	manager = std::make_unique<EntityManager>();
 	projectModuleLoader = std::make_unique<ProjectModuleLoader>();
 	SceneManager::get().Init();
 	AssetManager::get().loadFont("dmPrison", "Assets/fonts/Domestic Prison.ttf");
@@ -106,19 +117,58 @@ void Engine::Init()
 	isRunning = true;
 }
 
-void Engine::Clean()
+void Engine::Shutdown()
 {
-	GizmoSystem::get().Dispose();
-	AssetManager::get().clean();
-	if (projectModuleLoader && projectModuleLoader->HasLoadedModule())
-	{
-		projectModuleLoader->StopWatching();
-		manager->DestroyAllEntities();
-		projectModuleLoader->UnloadProjectModule();
-	}
-	window->clear();
-	window->close();
+	if (isShutDown)
+		return;
+	isShutDown = true;
 	isRunning = false;
+
+	LOG_INFO("Shutting down");
+
+	// 1. Stop the watcher thread before anything it might trigger goes away.
+	if (projectModuleLoader)
+		projectModuleLoader->StopWatching();
+
+	// 2. Drop editor references, then destroy every entity (OnDestroy runs
+	//    for all of them first). Must happen before the scripts DLL unloads:
+	//    project components' code and vtables live in it.
+	GizmoSystem::get().Dispose();
+	UIEventSystem::get().Clear();
+	destroyQueue.clear();
+	if (manager)
+	{
+		ClearInspector();
+		manager->DestroyAllEntities();
+	}
+
+	// 3. Unload the scripts DLL (unregistering its components first, so no
+	//    descriptor keeps a pointer into unloaded code).
+	ComponentRegistry::get().UnregisterProjectComponents();
+	componentRegistry.clear();
+	if (projectModuleLoader)
+		projectModuleLoader->UnloadProjectModule();
+	projectModuleLoader.reset();
+
+	// 4. GPU resources while the GL context (the window) still exists.
+	AssetManager::get().clean();
+
+	// 5. The editor console is a static that may be destroyed before late log
+	//    calls; stop forwarding to it.
+	Logger::get().SetCallback(nullptr);
+
+	// 6. UI and window last.
+	if (imguiInitialized)
+	{
+		ImGui::SFML::Shutdown();
+		imguiInitialized = false;
+	}
+	if (window)
+	{
+		window->close();
+		window.reset();
+	}
+	manager.reset();
 }
 
 void Engine::Render()
@@ -143,8 +193,7 @@ void Engine::Update()
 	{
 		if (!isEngine)
 		{
-			manager->update(dt);
-			manager->Collisions();
+			StepGameplay(dt);
 			break;
 		}
 		manager->updateEngine(dt);
@@ -164,8 +213,7 @@ void Engine::Update()
 		if (!entitiesAwaken)
 			break;
 
-		manager->update(dt);
-		manager->Collisions();
+		StepGameplay(dt);
 		break;
 	}
 	}
@@ -201,11 +249,34 @@ void Engine::UpdateRuntime()
 	dt = rest.asSeconds();
 	Timedelta::deltaTime = dt;
 
-	manager->update(dt);
-	manager->Collisions();
+	StepGameplay(dt);
 	ProcessDestroyQueue();
 	SystemsManager::get().Update();
 	UIEventSystem::get().Update();
+}
+
+void Engine::StepGameplay(float frameDt)
+{
+	const int steps = fixedTimestep.Advance(frameDt);
+	const float fixedDt = fixedTimestep.GetStep();
+
+	for (int i = 0; i < steps; ++i)
+	{
+		manager->fixedUpdate(fixedDt);
+		manager->Collisions();
+	}
+
+	manager->update(frameDt);
+}
+
+void Engine::SetFixedDeltaTime(float seconds)
+{
+	if (seconds <= 0.f)
+	{
+		LOG_WARNING("SetFixedDeltaTime: must be > 0, got ", seconds);
+		return;
+	}
+	fixedTimestep.SetStep(seconds);
 }
 
 void Engine::QueueDestroy(const std::string &guid)
@@ -250,7 +321,7 @@ void Engine::Events()
 	while (window->pollEvent(event))
 	{
 		if (event.type == sf::Event::Closed)
-			Clean();
+			Quit();
 
 		if (event.type == sf::Event::MouseWheelScrolled &&
 			sf::Keyboard::isKeyPressed(sf::Keyboard::LControl))
@@ -302,6 +373,7 @@ void Engine::SetEngineState(EngineState engineState)
 		{
 			manager->Awake();
 			entitiesAwaken = true;
+			ResetFixedTimestep();
 		}
 		break;
 	}
@@ -333,7 +405,7 @@ void Engine::Draw(Sprite *sprite)
 
 EntityManager *Engine::GetManager()
 {
-	return manager;
+	return manager.get();
 }
 
 bool Engine::DraggingEntity()
@@ -1384,7 +1456,7 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 
 	LOG_INFO("RUNTIME 2: Creating window");
 
-	window = new sf::RenderWindow(
+	window = std::make_unique<sf::RenderWindow>(
 		sf::VideoMode(1280, 720),
 		"Game");
 
@@ -1392,13 +1464,11 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 
 	LOG_INFO("RUNTIME 3: Creating input");
 
-	auto inputSystem = new InputSystem();
-	this->inputSystem = inputSystem;
-	SystemsManager::get().AddSystem(inputSystem);
+	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
 
 	LOG_INFO("RUNTIME 4: Creating EntityManager");
 
-	manager = new EntityManager();
+	manager = std::make_unique<EntityManager>();
 	projectModuleLoader =
 		std::make_unique<ProjectModuleLoader>();
 	LOG_INFO("RUNTIME 5: Initializing SceneManager");
@@ -1442,6 +1512,8 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 	LOG_INFO("RUNTIME 11: Entities awakened");
 
 	entitiesAwaken = true;
+	ResetFixedTimestep();
+	deltaClock.restart(); // don't count load time as the first frame
 
 	LOG_INFO("RUNTIME 12: InitRuntime COMPLETE");
 }

@@ -18,15 +18,9 @@ public:
 
 	// bool AABB(BoxCollider colA, BoxCollider colB);
 
-	inline static CollisionSystem get()
-	{
-		if (s_instance == nullptr)
-		{
-			s_instance = new CollisionSystem();
-		}
-
-		return *s_instance;
-	}
+	// Returns the single instance. (This used to return by value, so every
+	// call operated on a throwaway copy.)
+	static CollisionSystem &get();
 
 	void Update() override final;
 
@@ -40,6 +34,5 @@ public:
 	float GetPenetrationDepth(Collider* a, Collider* b);	
 
 private:
-	static CollisionSystem *s_instance;
 	std::set<std::pair<Collider*, Collider*>> activeCollisions;
 };

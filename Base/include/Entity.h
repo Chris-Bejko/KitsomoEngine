@@ -178,6 +178,8 @@ public:
 
 	void UpdateEngine(float dt);
 
+	void FixedUpdate(float fixedDt);
+
 	// Calls OnDestroy() on every component exactly once. Bulk teardown calls
 	// this on all entities before deleting any; the destructor calls it as a
 	// fallback for single deletions.

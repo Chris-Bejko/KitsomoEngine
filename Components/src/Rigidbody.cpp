@@ -26,11 +26,16 @@ bool Rigidbody::Init()
     Field("isStatic", isStatic);
     Field("isKinematic", isKinematic);
     Field("useGravity", useGravity);
+    Field("interpolate", interpolate);
     return true;
 }
 
-void Rigidbody::update(float dt)
+void Rigidbody::fixedUpdate(float dt)
 {
+    // Pose before this step, for render interpolation.
+    previousPosition = entity->transform->GetWorldPosition();
+    hasPreviousPosition = true;
+
     if (isStatic)
         return; // static objects never move
 
@@ -81,6 +86,16 @@ void Rigidbody::SetForce(float x, float y)
 void Rigidbody::AddForce(const Vector2F force)
 {
     this->force += force;
+}
+
+bool Rigidbody::GetInterpolatedPosition(float alpha, Vector2F &out)
+{
+    if (!interpolate || !hasPreviousPosition || isStatic)
+        return false;
+
+    const Vector2F current = entity->transform->GetWorldPosition();
+    out = previousPosition + (current - previousPosition) * alpha;
+    return true;
 }
 
 Vector2F Rigidbody::GetVelocity()

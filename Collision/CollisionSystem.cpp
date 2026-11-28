@@ -3,7 +3,11 @@
 #include "Engine.h"
 #include "Rigidbody.h"
 #include "Transform.h"
-CollisionSystem *CollisionSystem::s_instance = nullptr;
+CollisionSystem &CollisionSystem::get()
+{
+	static CollisionSystem instance;
+	return instance;
+}
 
 bool CollisionSystem::AABB(sf::FloatRect a, sf::FloatRect b)
 {
