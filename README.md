@@ -27,19 +27,36 @@ This project was also heavily influenced by the game I made as a remake of [Colo
 - Input handling and camera systems
 - Basic gameplay UI elements for editor-driven playtesting
 - Versioned JSON scene and prefab format with typed values; older files are migrated on load
-- Unit tests and CI on every pull request
+- Export to a standalone game from inside the editor (the game ships without any editor code)
+- Unit tests and CI on every pull request, plus a headless project check that loads, plays and exports a real project
+
+## Architecture
+
+The engine is split into two halves, enforced by the build:
+
+| | Contains | Used by |
+|---|---|---|
+| **Core** (`ECSEngineCore.dll`) | Entities, components, systems, fixed-timestep physics and collision, serialization and the scene format, assets, scenes and prefabs, loading the game's script DLL | The editor, the exported game, and the game's scripts |
+| **Editor** (linked into the editor executable) | ImGui, dialogs, inspector field drawers, gizmos, undo/redo, project explorer, exporter, `EditorApp` (play/pause/stop, selection, editor camera, hot reload) and the scene tools | The editor only |
+
+Core is compiled without ImGui or any editor include folder, so core code cannot depend on the editor; the exported game and project scripts link Core only.
+
+- **`Engine`** (Core) is the world: window, entities, scene load/save, the scripts DLL and the gameplay step.
+- **`EditorApp`** (Editor) drives it: the editor loop, Play/Stop (snapshots the scene on Play and restores it on Stop), selection and dragging, the editor camera, and script hot reload.
+- **Game scripts** are C++ components compiled into `GameScripts.dll`. The editor builds and hot-reloads it; the exported game loads the prebuilt DLL. Scripts are rebuilt from clean whenever the engine DLL changes, so a script never runs against a newer engine it wasn't compiled for.
+- **Editor extensions are registries keyed by type name**: `FieldDrawerRegistry` (how a serialized field is drawn) and `ComponentInspectorRegistry` (extra inspector UI for a component), so components themselves contain no ImGui.
 
 ## What it does not include, but might be added  
 - Proper File explorer navigation in-engine -> Currently being done on Build Pipeline branch
 - A scripting language & Hot reloading of it -> No scripting language yet, but Hot Reloading is officially a thing, though it can probably be better
-- Unity-style building  (from inside the engine) -> Build Pipeline branch exists to provide such support, very near to finished
+- ~~Unity-style building (from inside the engine)~~ -> Done: the toolbar's Export button builds a standalone game. Still Debug-only for now (Release builds are next).
 - Cursor state update -> Blocking events like hot reloading now just freeze the game. It would be nice to be able to set a "Loading" cursor. imgui/sfml probably has something there. 
 
 ## What can be improved   
 I am aware that potential employers and recruiters might be looking at this page, and the code is clearly not perfect.
 - One thing that bothers me is how I approached drawing all the ImGui windows. I made one file , imguiHandler.cpp, and just started adding to it. This could be refactored to feature a more abstract and object oriented approach, making it easy for users to also make their own dialogs easily. -> Almost fixed, dialogs are separate now, but they are blocked on editor game mode :D.
 - ~~Entities is responsible for drawing the serialized components on the inspector.~~ -> Fixed. Serialized fields are now data only (typed JSON in, typed JSON out), and the inspector draws them through a `FieldDrawerRegistry` keyed by field type. Custom field types can register their own drawer, and the serialization code no longer depends on ImGui.
-- The editor and the exported game still share one `Engine` class, switched by an `isEngine` flag. Splitting it into an editor app and a runtime app on a shared core is the next big refactor.
+- ~~The editor and the exported game share one `Engine` class, switched by an `isEngine` flag.~~ -> Fixed. Editor state moved into `EditorApp`, components lost their editor code, and the build is split into a Core DLL with no ImGui and an Editor library (see [Architecture](#architecture)). The exported game still starts through `Engine::InitRuntime` rather than its own small runtime app; that's the last step.
 - Scripts still hold raw pointers to other entities (e.g. an enemy keeping a pointer to the game manager). Destroying the target during play leaves the pointer dangling; a small GUID-backed handle would make these references safe.
 - To be continued (But if you are a recruiter, feel free to ask me about my design decisions :).)
 
@@ -63,6 +80,13 @@ Run the unit tests with:
 
 ```bash
 ctest --test-dir build -C Debug
+```
+
+Check a real project headlessly (from the engine root). It builds the project's scripts, loads and round-trips every scene and prefab, presses Play and clicks every in-game UI button, and with `--export` also exports and builds the standalone game:
+
+```bash
+build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets"
+build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets" --export some/empty/folder
 ```
 
 ## Notes
