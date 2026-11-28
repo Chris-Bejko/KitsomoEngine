@@ -183,19 +183,39 @@ public:
         // 3. Build GameScripts
         // ------------------------------------------------------------
 
+        // Scripts compiled against an older engine build are not safe to load:
+        // if a header changed a class layout (e.g. a virtual added/removed on
+        // Component), stale objects and the new engine disagree about memory
+        // and vtables. Incremental builds don't always catch that, so whenever
+        // the engine DLL differs from the one the scripts were last built
+        // against, rebuild them from clean.
+        const std::filesystem::path stampFile = projectRoot / "build" / "engine_stamp.txt";
+        const std::string engineStamp = EngineStamp(resolvedEnginePath);
+        std::string previousStamp;
+        {
+            std::ifstream in(stampFile);
+            std::getline(in, previousStamp);
+        }
+        const bool engineChanged = engineStamp.empty() || engineStamp != previousStamp;
+
         std::string buildCmd =
             "cmake --build \"" +
             (projectRoot / "build").string() +
             "\" "
             "--target GameScripts "
             "--config Debug";
+        if (engineChanged)
+            buildCmd += " --clean-first";
 
         if (!RunCommand(
                 buildCmd,
-                "Compiling scripts..."))
+                engineChanged ? "Compiling scripts (clean: engine changed since last build)..." : "Compiling scripts..."))
         {
             return false;
         }
+
+        if (!engineStamp.empty())
+            std::ofstream(stampFile) << engineStamp << "\n";
 
         // ------------------------------------------------------------
         // Success
@@ -214,6 +234,20 @@ public:
     }
 
 private:
+
+    // Identifies the engine build the scripts link against ("" if unknown).
+    static std::string EngineStamp(const std::string &enginePath)
+    {
+        std::error_code ec;
+        const std::filesystem::path dll = std::filesystem::path(enginePath) / "build" / "Debug" / "ECSEngineCore.dll";
+        const auto size = std::filesystem::file_size(dll, ec);
+        if (ec)
+            return "";
+        const auto time = std::filesystem::last_write_time(dll, ec);
+        if (ec)
+            return "";
+        return std::to_string(time.time_since_epoch().count()) + ":" + std::to_string(size);
+    }
 
     static std::string GetEnginePath()
     {

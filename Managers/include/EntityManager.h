@@ -4,6 +4,7 @@
 #include <memory>
 #include "Entity.h"
 #include <set>
+#include <functional>
 
 class SerializableEntity;
 
@@ -48,6 +49,8 @@ public:
 	}
 	Entity *GetSelectedEntity() { return selectedEntity; }
 	void SetSelectedEntity(Entity *entity);
+	// Called whenever the selection changes (the editor's gizmo listens).
+	void SetSelectionChangedCallback(std::function<void(Entity *)> callback) { onSelectionChanged = std::move(callback); }
 
 	std::string GetUniqueName(const std::string &baseName);
 	std::vector<std::unique_ptr<Entity>> &GetEntities() { return entities; }
@@ -69,5 +72,6 @@ private:
 	std::vector<std::unique_ptr<Entity>> to_add;
 
 	Entity *selectedEntity = nullptr;
+	std::function<void(Entity *)> onSelectionChanged;
 	Entity *dragHoveredEntity = nullptr;
 };

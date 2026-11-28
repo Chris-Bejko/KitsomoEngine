@@ -1,5 +1,5 @@
 #include "ToolbarDialog.h"
-#include "HotReloading/include/ScriptCompiler.h"
+#include "ProjectModuleLoader.h"
 #include "imgui.h"
 #include "ColorPalletes.h"
 #include "SceneManager.h"
@@ -132,12 +132,12 @@ void ToolbarDialog::DrawScriptStatus()
 		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f),
 						   "● Recompiling...");
 	}
-	else if (ScriptCompiler::lastCompileFailed)
+	else if (ProjectModuleLoader *loader = Engine::get().GetProjectModuleLoader(); loader && loader->LastCompileFailed())
 	{
 		ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.2f, 1.0f),
 						   "● Compile Error");
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", ScriptCompiler::lastError.c_str());
+			ImGui::SetTooltip("%s", Engine::get().GetProjectModuleLoader()->LastCompileError().c_str());
 	}
 	else
 	{

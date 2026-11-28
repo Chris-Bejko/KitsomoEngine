@@ -1,12 +1,8 @@
 #include "Sprite.h"
 
 #include "BoxCollider.h"
-#include "CommandHistory.h"
-#include "Commands/MoveEntityCommand.h"
 #include "ComponentRegistry.h"
 #include "Engine.h"
-#include "GizmoSystem.h"
-#include "ImguiHandler.h"
 #include "Logger.h"
 #include "Rigidbody.h"
 

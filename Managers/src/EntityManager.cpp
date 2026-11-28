@@ -5,7 +5,6 @@
 #include "Sprite.h"
 #include "Logger.h"
 #include "Rigidbody.h"
-#include "GizmoSystem.h"
 
 void EntityManager::draw()
 {
@@ -123,7 +122,8 @@ size_t EntityManager::GetTotalEntities()
 void EntityManager::SetSelectedEntity(Entity *entity)
 {
 	selectedEntity = entity;
-	GizmoSystem::get().SetSelectedEntity(entity);
+	if (onSelectionChanged)
+		onSelectionChanged(entity);
 }
 
 void EntityManager::ClearInspector()

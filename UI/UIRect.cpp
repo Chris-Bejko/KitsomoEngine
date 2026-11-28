@@ -2,7 +2,6 @@
 #include "Canvas.h"
 #include "Engine.h"
 #include "Transform.h"
-#include "GizmoSystem.h"
 #include "Logger.h"
 #include "ComponentRegistry.h"
 #include "ComponentTypeRegistry.h"

@@ -460,7 +460,10 @@ const std::vector<std::string> &ProjectModuleLoader::GetLoadedComponentNames() c
 
 bool ProjectModuleLoader::BuildProjectModule(const std::filesystem::path &projectRoot)
 {
-    return ScriptCompiler::GenerateAndCompile(projectRoot.string());
+    const bool ok = ScriptCompiler::GenerateAndCompile(projectRoot.string());
+    lastCompileFailed = ScriptCompiler::lastCompileFailed;
+    lastCompileError = ScriptCompiler::lastError;
+    return ok;
 }
 
 // ============================================================

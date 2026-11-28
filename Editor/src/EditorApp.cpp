@@ -54,6 +54,9 @@ void EditorApp::Init()
         ConsoleManager::get().AddToConsole(message, level);
     });
 
+    // The gizmo follows the selection (the core EntityManager only notifies).
+    engine.GetManager()->SetSelectionChangedCallback([](Entity *entity) { GizmoSystem::get().SetSelectedEntity(entity); });
+
     SUBSCRIBE_EVENT(OpenProjectEvent, OpenProject);
 }
 

@@ -362,12 +362,10 @@ bool ProjectExporter::WriteRuntimeCMake(
     file << "    \"${ENGINE_ROOT}/Collision\"\n";
     file << "    \"${ENGINE_ROOT}/Components\"\n";
     file << "    \"${ENGINE_ROOT}/UI\"\n";
-    file << "    \"${ENGINE_ROOT}/Commands\"\n";
     // Field types and the scene format (Engine.h -> SerializableScript.h).
     file << "    \"${ENGINE_ROOT}/Serialization/include\"\n";
     file << "    \"${ENGINE_ROOT}/HotReloading/include\"\n";
     file << "    \"${ENGINE_ROOT}/include\"\n";
-    file << "    \"${ENGINE_ROOT}/imgui\"\n";
 
     file << ")\n\n";
 

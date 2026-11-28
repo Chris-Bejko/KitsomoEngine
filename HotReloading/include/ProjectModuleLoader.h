@@ -26,6 +26,11 @@ public:
     const std::vector<std::string> &GetLoadedComponentNames() const;
     void RegisterLoadedComponent(const std::string &name);
     bool LoadCompiledProjectModule(const std::filesystem::path& projectRoot);
+
+    // Result of the last script build. (ScriptCompiler's state is header-
+    // inline, so each module would see its own copy; read it through here.)
+    bool LastCompileFailed() const { return lastCompileFailed; }
+    const std::string &LastCompileError() const { return lastCompileError; }
 private:
     bool BuildProjectModule(const std::filesystem::path &projectRoot);
     bool LoadCompiledModule(const std::filesystem::path &projectRoot);
@@ -37,5 +42,7 @@ private:
     FileWatcher watcher;
     std::atomic<bool> reloadRequested = false;
     unsigned long long loadGeneration = 0;
+    bool lastCompileFailed = false;
+    std::string lastCompileError;
 
 };
