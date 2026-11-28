@@ -2,6 +2,7 @@
 
 #include "SerializedField.h"
 #include "Vector2.h"
+#include "imgui.h"
 #include <sstream>
 #include <type_traits>
 #include <string>

@@ -8,7 +8,7 @@ CollisionSystem *CollisionSystem::s_instance = nullptr;
 bool CollisionSystem::AABB(sf::FloatRect a, sf::FloatRect b)
 {
 	return (a.left + a.width > b.left &&
-			b.left + a.width > a.left &&
+			b.left + b.width > a.left &&
 			b.top + b.height > a.top &&
 			a.top + a.height > b.top);
 }

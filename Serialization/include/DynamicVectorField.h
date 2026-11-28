@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SerializedField.h"
+#include "imgui.h"
 
 #include <vector>
 #include <string>

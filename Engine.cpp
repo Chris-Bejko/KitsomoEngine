@@ -193,9 +193,8 @@ void Engine::UpdateRuntime()
 	{
 		rest = sf::seconds(1.f / 60.f);
 	}
-	Timedelta::deltaTime = dt;
-
 	dt = rest.asSeconds();
+	Timedelta::deltaTime = dt;
 
 	manager->update(dt);
 	manager->Collisions();
@@ -351,8 +350,34 @@ void Engine::TriggerDragging(std::string newDragged)
 
 void Engine::PrepareForProjectModuleUnload()
 {
-	// Unload the project module to prepare for recompilation
+	// Drop editor references to entities before they are destroyed, then
+	// destroy every entity: their vtables live in the DLL about to be unloaded.
+	ClearInspector();
+	GizmoSystem::get().SetSelectedEntity(nullptr);
+	UIEventSystem::get().Clear();
 	manager->ClearAllEntities();
+}
+
+std::vector<SerializedEntity> Engine::SnapshotScene()
+{
+	// Same data Save() writes to disk, kept in memory.
+	std::vector<SerializedEntity> snapshot;
+
+	for (auto &e : manager->GetEntities())
+	{
+		if (!e || e->IsPendingDestroy())
+			continue;
+
+		SerializedEntity serialized(e->GetName(), e->GetGUID());
+		serialized.SetParentGUID(e->HasParent() ? e->GetParent()->GetGUID() : "");
+
+		for (auto &component : e->GetSerializedComponents())
+			serialized.AddComponent(std::move(component));
+
+		snapshot.push_back(std::move(serialized));
+	}
+
+	return snapshot;
 }
 void Engine::ClearInspector()
 {
@@ -372,8 +397,8 @@ sf::FloatRect Engine::GetView()
 	sf::View view(window->getView());
 	rt.left = view.getCenter().x - view.getSize().x / 2.f;
 	rt.top = view.getCenter().y - view.getSize().y / 2.f;
-	rt.width = view.getCenter().x + view.getSize().x / 2.f;
-	rt.height = view.getCenter().y + view.getSize().y / 2.f;
+	rt.width = view.getSize().x;
+	rt.height = view.getSize().y;
 
 	return rt;
 }
@@ -393,6 +418,14 @@ void Engine::Save(const std::string &filename)
 	if (!SceneManager::get().HasProjectRoot())
 	{
 		LOG_WARNING("Cannot save without a loaded project");
+		return;
+	}
+
+	if (reloadSnapshotPending)
+	{
+		// The scene is torn down after a failed script reload; saving now would
+		// overwrite the scene file with an empty/partial scene.
+		LOG_WARNING("Cannot save: scripts failed to load. Fix the scripts so the scene can be restored first.");
 		return;
 	}
 
@@ -871,25 +904,44 @@ bool Engine::ReloadProjectScripts()
 	}
 
 	pendingRecompile = true;
-	const std::string activeScene = openProject;
+
+	// Snapshot the live scene in memory so unsaved editor changes survive the
+	// reload (the old code reloaded the scene file from disk). If a previous
+	// reload failed to load its DLL, the scene is already torn down and the
+	// pending snapshot is the only good copy, so keep it.
+	if (!reloadSnapshotPending)
+	{
+		reloadSnapshot = SnapshotScene();
+		reloadSnapshotPending = true;
+	}
 
 	if (!projectModuleLoader->RebuildProjectModule(SceneManager::get().GetProjectRootPath()))
 	{
 		pendingRecompile = false;
+
+		if (projectModuleLoader->HasLoadedModule())
+		{
+			// Compile failed before anything was unloaded: the scene is intact.
+			reloadSnapshot.clear();
+			reloadSnapshotPending = false;
+		}
+		else
+		{
+			// Old DLL unloaded but the new one failed to load. Drop factories
+			// that point into the unloaded DLL; keep the snapshot for next time.
+			RegisterComponents();
+			LOG_ERROR("Script module failed to load. The scene will be restored after the next successful "
+					  "reload; saving is disabled until then.");
+		}
 		return false;
 	}
 
-	ClearInspector();
-	GizmoSystem::get().SetSelectedEntity(nullptr);
-	UIEventSystem::get().Clear();
 	manager->DestroyAllEntities();
 	RegisterComponents();
+	SpawnEntities(reloadSnapshot);
 
-	if (!activeScene.empty())
-	{
-		Load(activeScene);
-	}
-
+	reloadSnapshot.clear();
+	reloadSnapshotPending = false;
 	pendingRecompile = false;
 	return true;
 }
@@ -990,6 +1042,13 @@ void Engine::SavePrefab(Entity *entity)
 
 void Engine::ProcessDestroyQueue()
 {
+	// Phase 1: OnDestroy for the whole batch while everything is still alive.
+	for (auto &ent : manager->GetEntities())
+	{
+		if (ent && std::find(destroyQueue.begin(), destroyQueue.end(), ent->GetGUID()) != destroyQueue.end())
+			ent->NotifyDestroy();
+	}
+
 	for (auto &guid : destroyQueue)
 	{
 		Entity *e = nullptr;

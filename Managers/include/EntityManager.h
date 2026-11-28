@@ -59,7 +59,8 @@ public:
 	Entity *GetDragHoveredEntity() { return dragHoveredEntity; }
 	void SetDragHoveredEntity(Entity *entity) { dragHoveredEntity = entity; }
 	void RemoveEntityByGUID(const std::string &guid);
-	void ClearAllEntities() { entities.clear(); to_add.clear(); }
+	void ClearAllEntities();
+	void NotifyAllDestroy();
 private:
 	// Track active collision pairs to ensure OnTriggerEnter/Stay/Exit called correctly
 	std::set<std::pair<Collider *, Collider *>> activeCollisionPairs;

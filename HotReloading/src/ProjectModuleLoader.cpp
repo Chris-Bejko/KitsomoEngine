@@ -354,6 +354,11 @@ void ProjectModuleLoader::UnloadProjectModule()
 
     if (moduleHandle != nullptr)
     {
+        // The registry's type_index keys point at type_info objects that live
+        // inside the DLL. Hashing/comparing them after FreeLibrary reads unmapped
+        // memory, so they must be removed while the DLL is still loaded.
+        ComponentTypeRegistry::get().UnregisterAllProjectTypes();
+
         FreeLibrary(reinterpret_cast<HMODULE>(moduleHandle));
 
         moduleHandle = nullptr;
@@ -416,6 +421,13 @@ void ProjectModuleLoader::StopWatching()
 
 bool ProjectModuleLoader::ConsumeReloadRequest()
 {
+    // Called every frame on the main thread: safe place to forward the
+    // watcher thread's messages to the logger / editor console.
+    for (const auto &[level, message] : watcher.DrainMessages())
+    {
+        Logger::get().Log(level, message);
+    }
+
     if (!reloadRequested)
     {
         return false;

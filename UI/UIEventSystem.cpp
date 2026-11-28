@@ -104,3 +104,9 @@ void UIEventSystem::Update()
         }
     }
 }
+
+UIEventSystem &UIEventSystem::get()
+{
+	static UIEventSystem instance;
+	return instance;
+}

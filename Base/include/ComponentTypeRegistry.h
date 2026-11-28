@@ -71,11 +71,34 @@ public:
 
 
     // ------------------------------------------------------------
+    // Associate a type that lives in the project DLL. It is tracked
+    // so UnregisterAllProjectTypes() can remove it before unload.
+    // ------------------------------------------------------------
+
+    template<typename T>
+    void AssociateProjectType(ComponentID id)
+    {
+        if (id == INVALID_COMPONENT_ID)
+        {
+            return;
+        }
+
+        const std::type_index type(typeid(T));
+        typeIDs[type] = id;
+        projectTypes.push_back(type);
+    }
+
+
+    // ------------------------------------------------------------
     // Remove all project DLL types before unloading DLL
     // ------------------------------------------------------------
 
     void UnregisterProjectTypes(
         const std::vector<std::type_index>& types);
+
+    // Must be called while the project DLL is still loaded.
+    // Name -> ID mappings are kept so IDs stay stable across reloads.
+    void UnregisterAllProjectTypes();
 
 
 private:
@@ -91,6 +114,8 @@ private:
         std::type_index,
         ComponentID
     > typeIDs;
+
+    std::vector<std::type_index> projectTypes;
 
     ComponentID nextID = 0;
 };

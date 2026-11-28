@@ -25,6 +25,7 @@ file(GLOB UI_SOURCES          CONFIGURE_DEPENDS "UI/*.cpp")
 file(GLOB COMPONENTS_SOURCES  CONFIGURE_DEPENDS "Components/src/*.cpp")
 file(GLOB PROJECT_EXPLORER_SOURCES  CONFIGURE_DEPENDS "ProjectExplorer/src/*.cpp")
 file(GLOB SERIALIZATION_SOURCES  CONFIGURE_DEPENDS "Serialization/src/*.cpp")
+file(GLOB COMMAND_SOURCES     CONFIGURE_DEPENDS "Commands/*.cpp")
 list(REMOVE_ITEM ROOT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
 
 set(IMGUI_SOURCES
@@ -50,6 +51,7 @@ add_library(ECSEngineCore SHARED
     ${IMGUI_SOURCES}
     ${DIALOG_SOURCES}
     ${SERIALIZATION_SOURCES}
+    ${COMMAND_SOURCES}
 )
 
 set_target_properties(ECSEngineCore PROPERTIES 
@@ -97,6 +99,7 @@ if(ECSEngine_COMPILE_ALL_FOR_COVERAGE)
         ${IMGUI_SOURCES}
         ${DIALOG_SOURCES}
         ${SERIALIZATION_SOURCES}
+        ${COMMAND_SOURCES}
     )
 
     target_include_directories(ECSEngineCoverageObjects PRIVATE
@@ -152,6 +155,8 @@ if(BUILD_TESTING)
         DataClasses/src/Prefab.cpp
         Systems/src/EventSystem.cpp
         Systems/src/SystemManager.cpp
+        Tools/src/Logger.cpp
+        Commands/CommandSingletons.cpp
     )
 
     target_include_directories(ECSEngineUnitTests PRIVATE

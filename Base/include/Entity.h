@@ -259,6 +259,11 @@ public:
 
 	void UpdateEngine(float dt);
 
+	// Calls OnDestroy() on every component exactly once. Bulk teardown calls
+	// this on all entities before deleting any; the destructor calls it as a
+	// fallback for single deletions.
+	void NotifyDestroy();
+
 	void OnCollisionEnter(Collider &other);
 
 	void OnTriggerEnter(Collider &other);
@@ -311,6 +316,7 @@ private:
 	bool isActive = true;
 
 	bool isPendingDestroy = false;
+	bool destroyNotified = false;
 	bool deletePressed = false;
 
 	std::vector<std::string> availableComponents;

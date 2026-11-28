@@ -56,3 +56,10 @@ ComponentTypeRegistry::UnregisterProjectTypes(
         typeIDs.erase(type);
     }
 }
+
+void
+ComponentTypeRegistry::UnregisterAllProjectTypes()
+{
+    UnregisterProjectTypes(projectTypes);
+    projectTypes.clear();
+}

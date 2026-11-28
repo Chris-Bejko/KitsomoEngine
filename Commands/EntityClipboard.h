@@ -14,11 +14,7 @@ struct SerializedEntityClipboard
 class EntityClipboard
 {
 public:
-	static EntityClipboard& get()
-	{
-		static EntityClipboard instance;
-		return instance;
-	}
+	static EntityClipboard &get();
 
 	void Copy(const SerializedEntityClipboard& entity)
 	{

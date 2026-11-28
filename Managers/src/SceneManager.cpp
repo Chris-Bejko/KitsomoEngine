@@ -237,3 +237,11 @@ std::vector<std::string> SceneManager::GetAvailableScenes()
     }
     return scenes;
 }
+
+// Defined out-of-line so the engine DLL and the GameScripts DLL share
+// one instance (an inline function-local static is duplicated per module).
+SceneManager &SceneManager::get()
+{
+	static SceneManager instance;
+	return instance;
+}

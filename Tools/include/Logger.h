@@ -7,6 +7,7 @@
 #include <chrono>
 #include <ctime>
 #include <functional>
+#include <mutex>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -22,11 +23,7 @@ enum class LogLevel
 class Logger
 {
 public:
-    static Logger& get()
-    {
-        static Logger instance;
-        return instance;
-    }
+    static Logger &get();
 
     // Register a callback to receive log messages
     using LogCallback = std::function<void(LogLevel, const std::string&)>;
@@ -55,6 +52,7 @@ private:
     bool logToFile = false;
     std::ofstream fileStream;
     LogCallback callback;
+    std::recursive_mutex mutex;
 
     std::string GetPrefix(LogLevel level)
     {
@@ -103,6 +101,10 @@ private:
     void Print(LogLevel level, const std::string& message)
     {
         std::string output = "[" + GetTimestamp() + "] " + GetPrefix(level) + message;
+        // Serializes stdout/file writes. The callback (editor console) is still
+        // not thread-safe to *read*, so other threads should queue messages for
+        // the main thread instead of logging directly (see FileWatcher).
+        std::lock_guard<std::recursive_mutex> lock(mutex);
         SetConsoleColor(level);
         std::cout << output << std::endl;
         ResetConsoleColor();

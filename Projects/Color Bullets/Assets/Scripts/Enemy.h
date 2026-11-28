@@ -18,10 +18,13 @@ public:
         return true;
     }
     
-    ~Enemy()
+    // Unsubscribe in OnDestroy, not ~Enemy: on Reset the GameManager entity
+    // can be deleted before this one, leaving gameManager dangling.
+    void OnDestroy() override
     {
         if (gameManager)
             gameManager->OnGameStateChanged.Unsubscribe(this, &Enemy::OnGameStateChanged);
+        gameManager = nullptr;
     }
 
     void Awake() override

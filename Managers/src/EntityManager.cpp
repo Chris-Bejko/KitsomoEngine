@@ -84,6 +84,10 @@ void EntityManager::ValidateAdded()
 
 void EntityManager::ValidateRemoved()
 {
+	for (auto &e : entities)
+		if (e && e->IsPendingDestroy())
+			e->NotifyDestroy();
+
 	entities.erase(std::remove_if(entities.begin(), entities.end(),
 								  [](const std::unique_ptr<Entity> &entity)
 								  {
@@ -125,8 +129,30 @@ void EntityManager::ClearInspector()
 	}
 }
 
+void EntityManager::NotifyAllDestroy()
+{
+	// Phase 1 of bulk teardown: every OnDestroy() runs while all entities
+	// are still alive, so cross-entity unsubscribes are safe regardless of
+	// deletion order.
+	for (auto &e : entities)
+		if (e)
+			e->NotifyDestroy();
+	for (auto &e : to_add)
+		if (e)
+			e->NotifyDestroy();
+}
+
+void EntityManager::ClearAllEntities()
+{
+	NotifyAllDestroy();
+	entities.clear();
+	to_add.clear();
+}
+
 void EntityManager::DestroyAllEntities()
 {
+	NotifyAllDestroy();
+
 	for (auto &e : entities)
 	{
 		e->transform->ClearHierarchy();
@@ -226,11 +252,12 @@ void EntityManager::Collisions()
 						else
 							coll2->entity->OnCollisionEnter(*coll1);
 					}
-
-					// Physics collision resolution
-					if (!coll1->entity->IsPendingDestroy() && !coll2->entity->IsPendingDestroy() && !coll1->IsTrigger() && !coll2->IsTrigger())
-						CollisionSystem::get().ResolveCollision(coll1, coll2);
 				}
+
+				// Physics collision resolution runs every overlapping frame,
+				// not just on enter, so resting contacts don't sink.
+				if (!coll1->entity->IsPendingDestroy() && !coll2->entity->IsPendingDestroy() && !coll1->IsTrigger() && !coll2->IsTrigger())
+					CollisionSystem::get().ResolveCollision(coll1, coll2);
 			}
 		}
 	}

@@ -38,8 +38,24 @@ Entity::Entity(std::string name, std::string guid)
 	this->entityName = name;
 }
 
+void Entity::NotifyDestroy()
+{
+	if (destroyNotified)
+		return;
+	destroyNotified = true;
+
+	for (auto &comp : components)
+		if (comp)
+			comp->OnDestroy();
+	for (auto &comp : to_Add)
+		if (comp)
+			comp->OnDestroy();
+}
+
 Entity::~Entity()
 {
+	NotifyDestroy();
+
 	if (parent)
 	{
 		parent->RemoveChild(this);

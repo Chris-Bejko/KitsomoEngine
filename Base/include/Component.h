@@ -17,6 +17,13 @@ public:
 	virtual bool Init() { return true; }
 
 	virtual void Awake() {}
+
+	// Called once before the component is deleted, while every other entity in
+	// the batch being destroyed (e.g. the whole scene on Reset) is still alive.
+	// Unsubscribe from other objects here, NOT in the destructor: by destructor
+	// time the objects you point at may already be freed.
+	virtual void OnDestroy() {}
+
 	virtual void draw() {}
 	virtual void update(float dt) {}
 	virtual void updateEngine(float dt) {}

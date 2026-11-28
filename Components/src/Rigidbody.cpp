@@ -48,7 +48,7 @@ void Rigidbody::update(float dt)
 
     // Gravity
     if (useGravity && !isKinematic)
-        velocity.y += gravityScale * GRAVITY * mass * dt;
+        velocity.y += gravityScale * GRAVITY * dt; // acceleration: independent of mass
 
     // Drag
     if (!isKinematic)

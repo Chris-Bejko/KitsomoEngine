@@ -115,6 +115,11 @@ public:
     void Draw(Sprite *sprite);
 private:
     void ProcessHotReloading();
+    std::vector<SerializedEntity> SnapshotScene();
+
+    // In-memory scene kept across a script reload (see ReloadProjectScripts).
+    std::vector<SerializedEntity> reloadSnapshot;
+    bool reloadSnapshotPending = false;
 
     bool editorDragging = false;
     std::string openProject = "";

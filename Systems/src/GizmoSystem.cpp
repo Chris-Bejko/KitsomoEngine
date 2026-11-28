@@ -533,3 +533,11 @@ void GizmoSystem::Draw()
         break;
     }
 }
+
+// Defined out-of-line so the engine DLL and the GameScripts DLL share
+// one instance (an inline function-local static is duplicated per module).
+GizmoSystem &GizmoSystem::get()
+{
+	static GizmoSystem instance;
+	return instance;
+}

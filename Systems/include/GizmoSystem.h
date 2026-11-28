@@ -23,11 +23,7 @@ enum class GizmoAxis
 class GizmoSystem
 {
 public:
-    static GizmoSystem &get()
-    {
-        static GizmoSystem instance;
-        return instance;
-    }
+    static GizmoSystem &get();
 
     void Update(float dt);
     void Draw();
