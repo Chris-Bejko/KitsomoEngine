@@ -8,9 +8,10 @@
 SerializedField::json EntityVectorField::Serialize() const
 {
     json out = json::array();
-    for (size_t i = 0; i < value->size(); ++i)
+    for (size_t i = 0; i < ElementCount(); ++i)
     {
-        Entity *entity = (*value)[i];
+        Entity *entity = ElementAt(i);
+        // Keep an unresolved (or destroyed) entry's GUID rather than dropping it.
         const std::string guid = entity ? entity->GetGUID() : (i < guids.size() ? guids[i] : "");
         out.push_back(guid.empty() ? json(nullptr) : json(guid));
     }
@@ -45,7 +46,8 @@ bool EntityVectorField::Deserialize(const json &input)
     }
 
     guids = std::move(parsed);
-    value->assign(guids.size(), nullptr);
+    ResizeElements(0);
+    ResizeElements(guids.size());
     return true;
 }
 
@@ -63,51 +65,57 @@ void EntityVectorField::Resolve()
         }
     }
 
-    *value = std::move(resolved);
+    ResizeElements(0);
+    ResizeElements(resolved.size());
+    for (size_t i = 0; i < resolved.size(); ++i)
+        SetElement(i, resolved[i]);
     guids = std::move(kept);
 }
 
 void EntityVectorField::SyncSize()
 {
-    guids.resize(value->size());
+    guids.resize(ElementCount());
 }
 
 void EntityVectorField::Set(size_t i, Entity *entity)
 {
     SyncSize();
-    if (i >= value->size())
+    if (i >= ElementCount())
         return;
-    (*value)[i] = entity;
+    SetElement(i, entity);
     guids[i] = entity ? entity->GetGUID() : "";
 }
 
 void EntityVectorField::Add()
 {
-    value->push_back(nullptr);
+    ResizeElements(ElementCount() + 1);
     SyncSize();
 }
 
 void EntityVectorField::Remove(size_t i)
 {
     SyncSize();
-    if (i >= value->size())
+    if (i >= ElementCount())
         return;
-    value->erase(value->begin() + static_cast<std::ptrdiff_t>(i));
+    EraseElement(i);
     guids.erase(guids.begin() + static_cast<std::ptrdiff_t>(i));
 }
 
 void EntityVectorField::Refresh()
 {
     SyncSize();
-    for (size_t i = 0; i < value->size(); ++i)
+    for (size_t i = 0; i < ElementCount(); ++i)
     {
-        Entity *&entity = (*value)[i];
+        Entity *entity = ElementAt(i);
         if (entity && !ReferenceLookup::IsLive(entity))
+        {
+            SetElement(i, nullptr);
             entity = nullptr;
+        }
 
         if (entity)
             guids[i] = entity->GetGUID();
         else if (!guids[i].empty())
-            entity = ReferenceLookup::FindEntity(guids[i]);
+            SetElement(i, ReferenceLookup::FindEntity(guids[i]));
     }
 }

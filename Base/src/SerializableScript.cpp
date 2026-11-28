@@ -24,7 +24,12 @@ void SerializableScript::Field(const char *name, Handle<Entity> &handle)
 // Field for vector of Entity*
 void SerializableScript::Field(const char *name, std::vector<Entity *> &vec)
 {
-    serializedFields.push_back(std::make_unique<EntityVectorField>(name, &vec));
+    serializedFields.push_back(std::make_unique<EntityVectorFieldOf<Entity *>>(name, &vec));
+}
+
+void SerializableScript::Field(const char *name, std::vector<Handle<Entity>> &vec)
+{
+    serializedFields.push_back(std::make_unique<EntityVectorFieldOf<Handle<Entity>>>(name, &vec));
 }
 
 void SerializableScript::Field(const char *name, AssetReference &asset)

@@ -99,3 +99,10 @@ private:
 
     InstanceID id = kNoInstance;
 };
+
+// The object behind a raw pointer or a handle (nullptr if empty/destroyed).
+// Lets code that stores references (the list fields) treat both alike.
+template <typename T>
+T *RawPointer(T *pointer) { return pointer; }
+template <typename T>
+T *RawPointer(const Handle<T> &handle) { return handle.Get(); }

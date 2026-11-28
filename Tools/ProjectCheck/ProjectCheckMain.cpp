@@ -29,6 +29,11 @@
 #include "ComponentRefField.h"
 #include "ComponentRegistry.h"
 #include "EntityRefField.h"
+#include "Handle.h"
+#include "SerializableScript.h"
+#include "Transform.h"
+#include "ComponentVectorField.h"
+#include "EntityVectorField.h"
 #include "EditorApp.h"
 #include "Engine.h"
 #include "Entity.h"
@@ -309,6 +314,167 @@ namespace
         auto *manager = Engine::get().GetManager();
         manager->ValidateAdded();
         return manager->GetEntities().size();
+    }
+
+    // ---- engine self-test: reference fields -----------------------------------
+    //
+    // Raw pointers, Handle<T> and lists of both, against real entities: save,
+    // load (into a fresh script), destroy a target, and the inspector's list
+    // editing. Independent of the project's content.
+
+    struct ReferenceTestScript : public SerializableScript
+    {
+        Handle<Entity> one;
+        Handle<Transform> oneTransform;
+        std::vector<Handle<Entity>> entities;
+        std::vector<Handle<Transform>> transforms;
+        std::vector<Entity *> rawEntities;
+        std::vector<Transform *> rawTransforms;
+
+        bool Init() override
+        {
+            Field("one", one);
+            Field("oneTransform", oneTransform);
+            Field("entities", entities);
+            Field("transforms", transforms);
+            Field("rawEntities", rawEntities);
+            Field("rawTransforms", rawTransforms);
+            return true;
+        }
+
+        json Save() const
+        {
+            json out = json::object();
+            for (const auto &field : GetSerializedFields())
+                out[field->GetName()] = field->Serialize();
+            return out;
+        }
+
+        bool Load(const json &in, std::string &error)
+        {
+            for (const auto &field : GetSerializedFields())
+                if (!field->Deserialize(in.at(field->GetName())))
+                {
+                    error = std::string("Deserialize failed: ") + field->GetName();
+                    return false;
+                }
+            ResolvePointers();
+            return true;
+        }
+
+        SerializedField *Find(const std::string &name) const
+        {
+            for (const auto &field : GetSerializedFields())
+                if (field->GetName() == name)
+                    return field.get();
+            return nullptr;
+        }
+    };
+
+    FileResult CheckReferenceFields()
+    {
+        FileResult result;
+        result.label = "engine reference fields (Handle<T>, lists)";
+        auto fail = [&](const std::string &what) { result.failures.push_back(what); };
+
+        ClearScene();
+        Engine &engine = Engine::get();
+        Entity *a = new Entity("ref-test-a");
+        Entity *b = new Entity("ref-test-b");
+        Entity *c = new Entity("ref-test-c");
+        engine.Spawn(a);
+        engine.Spawn(b);
+        engine.Spawn(c);
+        engine.GetManager()->ValidateAdded();
+        const std::string guidB = b->GetGUID();
+
+        ReferenceTestScript source;
+        source.Init();
+        source.one = b;
+        source.oneTransform = b->transform;
+        source.entities = {a, b, c};
+        source.transforms = {a->transform, b->transform, c->transform};
+        source.rawEntities = {a, b, c};
+        source.rawTransforms = {a->transform, c->transform};
+
+        const json saved = source.Save();
+        if (saved["entities"] != saved["rawEntities"])
+            fail("a Handle<Entity> list saves differently from an Entity* list: " + saved["entities"].dump());
+        if (saved["entities"].size() != 3 || saved["transforms"].size() != 3)
+            fail("saved lists have the wrong length: " + saved.dump());
+
+        // Load into a fresh script.
+        ReferenceTestScript loaded;
+        loaded.Init();
+        std::string error;
+        if (!loaded.Load(saved, error))
+            fail(error);
+        if (loaded.one.Get() != b || loaded.oneTransform.Get() != b->transform)
+            fail("single handles did not resolve after load");
+        if (loaded.entities.size() != 3 || loaded.entities[0].Get() != a || loaded.entities[1].Get() != b ||
+            loaded.entities[2].Get() != c)
+            fail("Handle<Entity> list did not resolve after load");
+        if (loaded.transforms.size() != 3 || loaded.transforms[2].Get() != c->transform)
+            fail("Handle<Transform> list did not resolve after load");
+        if (loaded.rawTransforms.size() != 2 || loaded.rawTransforms[1] != c->transform)
+            fail("Transform* list did not resolve after load");
+        if (loaded.Save() != saved)
+            fail("save -> load -> save changed the data: " + loaded.Save().dump());
+
+        // Destroy b: handles to it (single and in lists) read as empty, the
+        // lists keep their length, and a save still remembers b's GUID.
+        engine.QueueDestroy(guidB);
+        engine.ProcessDestroyQueue();
+        b = nullptr;
+        // The raw-pointer lists now hold b's freed address; reading it would
+        // be undefined behaviour (which is what handles are for), so drop them.
+        loaded.rawEntities.clear();
+        loaded.rawTransforms.clear();
+        if (loaded.one || !loaded.one.IsDestroyed() || loaded.oneTransform)
+            fail("handles to a destroyed entity/component are not empty");
+        if (loaded.entities.size() != 3 || loaded.entities[1].Get() != nullptr || loaded.entities[0].Get() != a)
+            fail("Handle<Entity> list entry for a destroyed entity is not empty (or the list changed length)");
+        if (loaded.transforms[1].Get() != nullptr || loaded.transforms[0].Get() != a->transform)
+            fail("Handle<Transform> list entry for a destroyed component is not empty");
+        const json afterDestroy = loaded.Save();
+        if (afterDestroy["entities"][1] != guidB)
+            fail("saving after the target was destroyed lost its GUID: " + afterDestroy["entities"].dump());
+
+        // Loading a list whose entity no longer exists drops that entry.
+        ReferenceTestScript reloaded;
+        reloaded.Init();
+        if (!reloaded.Load(afterDestroy, error))
+            fail(error);
+        if (reloaded.entities.size() != 2 || reloaded.entities[0].Get() != a || reloaded.entities[1].Get() != c)
+            fail("loading a list with a missing entity did not drop it");
+
+        // Inspector editing on handle lists.
+        auto *entityList = dynamic_cast<EntityVectorField *>(reloaded.Find("entities"));
+        auto *componentList = dynamic_cast<ComponentListField *>(reloaded.Find("transforms"));
+        if (!entityList || !componentList)
+        {
+            fail("handle lists are not drawn as list<entity> / list<component>");
+        }
+        else
+        {
+            entityList->Add();
+            entityList->Set(2, a);
+            if (reloaded.entities.size() != 3 || reloaded.entities[2].Get() != a || entityList->Get(2) != a)
+                fail("list<entity> Add/Set did not reach the Handle list");
+            entityList->Remove(0);
+            if (reloaded.entities.size() != 2 || reloaded.entities[0].Get() != c)
+                fail("list<entity> Remove did not reach the Handle list");
+
+            componentList->Add();
+            if (!componentList->Set(componentList->Size() - 1, c->transform) ||
+                reloaded.transforms.back().Get() != c->transform)
+                fail("list<component> Add/Set did not reach the Handle list");
+            entityList->Refresh();
+            componentList->Refresh();
+        }
+
+        ClearScene();
+        return result;
     }
 
     void CollectLog(FileResult &result, const std::string &phase)
@@ -683,6 +849,16 @@ int main(int argc, char *argv[])
             results.push_back(CheckPrefab(prefab, outDir));
 
         ClearScene();
+
+        try
+        {
+            results.push_back(CheckReferenceFields());
+        }
+        catch (const std::exception &e)
+        {
+            ClearScene();
+            results.push_back({"engine reference fields (Handle<T>, lists)", {std::string("threw: ") + e.what()}, {}});
+        }
 
         if (!exportDir.empty())
         {

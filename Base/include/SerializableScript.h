@@ -88,6 +88,19 @@ public:
     // Field for vector of Entity*
     void Field(const char *name, std::vector<Entity *> &vec);
 
+    // Lists of safe references (Handle.h). Saved exactly like the raw-pointer
+    // lists. An entry whose object is destroyed during play reads as nullptr
+    // (it is not removed, so indices stay stable).
+    void Field(const char *name, std::vector<Handle<Entity>> &vec);
+
+    template <typename T>
+    void Field(const char *name, std::vector<Handle<T>> &vec)
+    {
+        static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
+        serializedFields.push_back(
+            std::make_unique<ComponentVectorField<T, Handle<T>>>(name, &vec, ComponentTypeName(typeid(T))));
+    }
+
     template <typename T>
     void Field(const char *name, std::vector<T *> &vec)
     {

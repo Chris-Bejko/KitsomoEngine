@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Component.h"
+#include "Handle.h"
 #include "ReferenceLookup.h"
 #include "SerializedField.h"
 
@@ -28,13 +29,14 @@ public:
     virtual const std::string &GetTypeHint() const = 0;
 };
 
-// std::vector<T*> member (T derives from Component), stored as an array of
+// std::vector<T*> or std::vector<Handle<T>> member (T derives from
+// Component; Element is T* or Handle<T>), stored as an array of
 // {"entity", "component"} GUID objects. Missing entries are dropped on load.
-template <typename T>
+template <typename T, typename Element = T *>
 class ComponentVectorField : public ComponentListField
 {
 public:
-    ComponentVectorField(const char *name, std::vector<T *> *value, std::string typeHint)
+    ComponentVectorField(const char *name, std::vector<Element> *value, std::string typeHint)
         : ComponentListField(name), value(value), typeHint(std::move(typeHint))
     {
     }
@@ -44,7 +46,8 @@ public:
         json out = json::array();
         for (size_t i = 0; i < value->size(); ++i)
         {
-            const Ref ref = (*value)[i] ? RefOf((*value)[i]) : (i < refs.size() ? refs[i] : Ref{});
+            T *component = RawPointer((*value)[i]);
+            const Ref ref = component ? RefOf(component) : (i < refs.size() ? refs[i] : Ref{});
             out.push_back(ReferenceLookup::ComponentRefToJson(ref.entity, ref.component));
         }
         return out;
@@ -83,19 +86,19 @@ public:
         }
 
         refs = std::move(parsed);
-        value->assign(refs.size(), nullptr);
+        value->assign(refs.size(), Element{});
         return true;
     }
 
     void Resolve() override
     {
-        std::vector<T *> resolved;
+        std::vector<Element> resolved;
         std::vector<Ref> kept;
         for (const Ref &ref : refs)
         {
             if (T *typed = dynamic_cast<T *>(ReferenceLookup::FindComponent(ref.entity, ref.component)))
             {
-                resolved.push_back(typed);
+                resolved.push_back(Element(typed));
                 kept.push_back(ref);
             }
         }
@@ -104,7 +107,7 @@ public:
     }
 
     size_t Size() const override { return value->size(); }
-    Component *Get(size_t i) const override { return (*value)[i]; }
+    Component *Get(size_t i) const override { return RawPointer((*value)[i]); }
 
     bool Set(size_t i, Component *component) override
     {
@@ -121,7 +124,7 @@ public:
 
     void Add() override
     {
-        value->push_back(nullptr);
+        value->push_back(Element{});
         SyncSize();
     }
 
@@ -139,14 +142,17 @@ public:
         SyncSize();
         for (size_t i = 0; i < value->size(); ++i)
         {
-            T *&component = (*value)[i];
+            T *component = RawPointer((*value)[i]);
             if (component && !ReferenceLookup::IsLive(component))
+            {
+                (*value)[i] = Element{};
                 component = nullptr;
+            }
 
             if (component)
                 refs[i] = RefOf(component);
             else if (!refs[i].component.empty())
-                component = dynamic_cast<T *>(ReferenceLookup::FindComponent(refs[i].entity, refs[i].component));
+                (*value)[i] = Element(dynamic_cast<T *>(ReferenceLookup::FindComponent(refs[i].entity, refs[i].component)));
         }
     }
 
@@ -166,7 +172,7 @@ private:
 
     void SyncSize() { refs.resize(value->size()); }
 
-    std::vector<T *> *value;
+    std::vector<Element> *value;
     std::string typeHint;
     std::vector<Ref> refs; // parallel to *value
 };
