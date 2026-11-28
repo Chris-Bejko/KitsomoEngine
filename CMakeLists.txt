@@ -34,6 +34,7 @@ file(GLOB COLLISION_SOURCES        CONFIGURE_DEPENDS "Collision/*.cpp")
 file(GLOB UI_SOURCES               CONFIGURE_DEPENDS "UI/*.cpp")
 file(GLOB COMPONENTS_SOURCES       CONFIGURE_DEPENDS "Components/src/*.cpp")
 file(GLOB SERIALIZATION_SOURCES    CONFIGURE_DEPENDS "Serialization/src/*.cpp")
+file(GLOB RUNTIME_SOURCES          CONFIGURE_DEPENDS "Runtime/src/*.cpp")
 
 file(GLOB DIALOG_SOURCES           CONFIGURE_DEPENDS "Dialogs/src/*.cpp")
 file(GLOB EDITOR_TOOL_SOURCES      CONFIGURE_DEPENDS "Editor/src/*.cpp")
@@ -72,6 +73,7 @@ set(CORE_SOURCES
     ${UI_SOURCES}
     ${COMPONENTS_SOURCES}
     ${SERIALIZATION_SOURCES}
+    ${RUNTIME_SOURCES}
 )
 
 set(EDITOR_SOURCES
@@ -95,6 +97,7 @@ set(CORE_INCLUDE_DIRS
     Tools/include/
     HotReloading/include/
     Serialization/include/
+    Runtime/include/
     Components/
     include/
     Collision/

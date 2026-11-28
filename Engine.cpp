@@ -158,18 +158,6 @@ void Engine::Shutdown()
 	manager.reset();
 }
 
-void Engine::UpdateRuntime()
-{
-	if (!isRunning || manager == nullptr)
-		return;
-
-	TickClock();
-	StepGameplay(dt);
-	ProcessDestroyQueue();
-	SystemsManager::get().Update();
-	UIEventSystem::get().Update();
-}
-
 void Engine::StepGameplay(float frameDt)
 {
 	const int steps = fixedTimestep.Advance(frameDt);
@@ -1051,67 +1039,4 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 	}
 
 	return created;
-}
-
-// Build:
-void Engine::InitRuntime(const std::string &projectRoot, const std::string &startupScene)
-{
-	Logger::get().SetLogToFile(true, "runtime.log");
-	LOG_INFO("RUNTIME 1: InitRuntime BEGIN");
-	appMode = AppMode::Runtime;
-	playing = true;
-	isRunning = true;
-
-	loading = false;
-
-	LOG_INFO("RUNTIME 2: Creating window and world");
-	InitCore("Game", 60);
-
-	LOG_INFO("RUNTIME 6: Opening project");
-
-	if (!OpenProject(projectRoot))
-	{
-		LOG_ERROR(
-			"Runtime failed to open project: ",
-			projectRoot.c_str());
-
-		isRunning = false;
-		return;
-	}
-
-	LOG_INFO("RUNTIME 7: Project opened");
-
-	LOG_INFO("RUNTIME 8: Components registered");
-
-	LOG_INFO(
-		"RUNTIME 9: Loading scene: ",
-		startupScene.c_str());
-
-	if (!Load(startupScene))
-	{
-		LOG_ERROR(
-			"Runtime failed to load startup scene: ",
-			startupScene.c_str());
-
-		isRunning = false;
-		return;
-	}
-
-	// Load() already ran Awake on the scene's entities, because the game is
-	// playing (appMode Runtime starts with playing = true).
-	LOG_INFO("RUNTIME 10: Scene loaded and awakened");
-
-	ResetFixedTimestep();
-	deltaClock.restart(); // don't count load time as the first frame
-
-	LOG_INFO("RUNTIME 12: InitRuntime COMPLETE");
-}
-
-void Engine::RenderRuntime()
-{
-	window->clear();
-
-	manager->draw();
-
-	window->display();
 }

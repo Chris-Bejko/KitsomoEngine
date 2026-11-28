@@ -18,7 +18,7 @@ constexpr int SCREEN_HEIGHT = 720;
 
 // The world: window, entities, scenes and prefabs, the scripts DLL, and the
 // gameplay step. Shared by the editor (EditorApp drives it) and the exported
-// game (InitRuntime/UpdateRuntime/RenderRuntime).
+// game (RuntimeApp drives it).
 //
 // Editor-only state (play/pause/stop, selection, dragging, editor camera,
 // hot reload, ImGui) lives in EditorApp, not here.
@@ -146,13 +146,11 @@ public:
     // and vtables live in it).
     void PrepareForProjectModuleUnload();
 
-    // ---- Exported game ----------------------------------------------------------------------
-
-    void InitRuntime(const std::string &projectRoot, const std::string &startupScene);
-    void UpdateRuntime();
-    void RenderRuntime();
-
 private:
+    // The exported game's program (Runtime/RuntimeApp.h). It is the only thing
+    // that switches the mode to Runtime, before the world is created.
+    friend class RuntimeApp;
+
     AppMode appMode = AppMode::Editor;
     bool playing = false;
 

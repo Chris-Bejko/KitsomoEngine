@@ -41,11 +41,42 @@
 #include "UIButton.h"
 #include "nlohmann/json.hpp"
 
+// Last, so its macros can't clash with names in the engine headers above.
+#include <Windows.h>
+
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 namespace
 {
+    // Runs the exported game with `--frames N --hidden` and returns its exit
+    // code (-1 if it could not be started or did not finish within a minute).
+    int RunExportedGame(const fs::path &exe, int frames)
+    {
+        std::wstring commandLine = L"\"" + exe.wstring() + L"\" --frames " + std::to_wstring(frames) + L" --hidden";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(exe.wstring().c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                            nullptr, &startup, &process))
+            return -1;
+
+        int result = -1;
+        if (WaitForSingleObject(process.hProcess, 60000) == WAIT_OBJECT_0)
+        {
+            DWORD code = 0;
+            GetExitCodeProcess(process.hProcess, &code);
+            result = static_cast<int>(code);
+        }
+        else
+        {
+            TerminateProcess(process.hProcess, 1);
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return result;
+    }
+
     // ---- log capture ---------------------------------------------------------
 
     struct LogCapture
@@ -660,9 +691,24 @@ int main(int argc, char *argv[])
             if (!ProjectExporter::Export(projectRoot, settings))
                 exported.failures.push_back("ProjectExporter::Export failed");
             CollectLog(exported, "export");
-            if (!fs::exists(fs::absolute(exportDir) / "Check Game.exe"))
+            const fs::path exe = fs::absolute(exportDir) / "Check Game.exe";
+            if (!fs::exists(exe))
                 exported.failures.push_back("no 'Check Game.exe' in the export folder");
             results.push_back(exported);
+
+            // Run the exported game for a couple of seconds, hidden, from
+            // the engine root (not its own folder, to check it finds its files
+            // anyway). It must start, play and exit cleanly.
+            if (fs::exists(exe))
+            {
+                FileResult ran;
+                ran.label = "run exported game";
+                const int exitCode = RunExportedGame(exe, 120);
+                if (exitCode != 0)
+                    ran.failures.push_back("exited with code " + std::to_string(exitCode) +
+                                           " (see runtime.log in the export folder)");
+                results.push_back(ran);
+            }
         }
     }
 

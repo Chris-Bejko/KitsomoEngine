@@ -36,13 +36,14 @@ The engine is split into two halves, enforced by the build:
 
 | | Contains | Used by |
 |---|---|---|
-| **Core** (`ECSEngineCore.dll`) | Entities, components, systems, fixed-timestep physics and collision, serialization and the scene format, assets, scenes and prefabs, loading the game's script DLL | The editor, the exported game, and the game's scripts |
+| **Core** (`ECSEngineCore.dll`) | Entities, components, systems, fixed-timestep physics and collision, serialization and the scene format, assets, scenes and prefabs, loading the game's script DLL, `RuntimeApp` (the exported game's loop) | The editor, the exported game, and the game's scripts |
 | **Editor** (linked into the editor executable) | ImGui, dialogs, inspector field drawers, gizmos, undo/redo, project explorer, exporter, `EditorApp` (play/pause/stop, selection, editor camera, hot reload) and the scene tools | The editor only |
 
 Core is compiled without ImGui or any editor include folder, so core code cannot depend on the editor; the exported game and project scripts link Core only.
 
 - **`Engine`** (Core) is the world: window, entities, scene load/save, the scripts DLL and the gameplay step.
-- **`EditorApp`** (Editor) drives it: the editor loop, Play/Stop (snapshots the scene on Play and restores it on Stop), selection and dragging, the editor camera, and script hot reload.
+- **`EditorApp`** (Editor) drives it in the editor: the editor loop, Play/Stop (snapshots the scene on Play and restores it on Stop), selection and dragging, the editor camera, and script hot reload.
+- **`RuntimeApp`** (Core) drives it in the exported game: open the project next to the executable, load the startup scene, play until the window closes. The exporter's generated `main()` is just the game's name and startup scene plus `RuntimeApp::Run()`, so engine fixes reach a game without regenerating it. `--frames N --hidden` runs it headless for smoke tests.
 - **Game scripts** are C++ components compiled into `GameScripts.dll`. The editor builds and hot-reloads it; the exported game loads the prebuilt DLL. Scripts are rebuilt from clean whenever the engine DLL changes, so a script never runs against a newer engine it wasn't compiled for.
 - **Editor extensions are registries keyed by type name**: `FieldDrawerRegistry` (how a serialized field is drawn) and `ComponentInspectorRegistry` (extra inspector UI for a component), so components themselves contain no ImGui.
 
@@ -56,7 +57,7 @@ Core is compiled without ImGui or any editor include folder, so core code cannot
 I am aware that potential employers and recruiters might be looking at this page, and the code is clearly not perfect.
 - One thing that bothers me is how I approached drawing all the ImGui windows. I made one file , imguiHandler.cpp, and just started adding to it. This could be refactored to feature a more abstract and object oriented approach, making it easy for users to also make their own dialogs easily. -> Almost fixed, dialogs are separate now, but they are blocked on editor game mode :D.
 - ~~Entities is responsible for drawing the serialized components on the inspector.~~ -> Fixed. Serialized fields are now data only (typed JSON in, typed JSON out), and the inspector draws them through a `FieldDrawerRegistry` keyed by field type. Custom field types can register their own drawer, and the serialization code no longer depends on ImGui.
-- ~~The editor and the exported game share one `Engine` class, switched by an `isEngine` flag.~~ -> Fixed. Editor state moved into `EditorApp`, components lost their editor code, and the build is split into a Core DLL with no ImGui and an Editor library (see [Architecture](#architecture)). The exported game still starts through `Engine::InitRuntime` rather than its own small runtime app; that's the last step.
+- ~~The editor and the exported game share one `Engine` class, switched by an `isEngine` flag.~~ -> Fixed. Editor state moved into `EditorApp`, components lost their editor code, the build is split into a Core DLL with no ImGui and an Editor library, and the exported game runs its own small `RuntimeApp` (see [Architecture](#architecture)).
 - Scripts still hold raw pointers to other entities (e.g. an enemy keeping a pointer to the game manager). Destroying the target during play leaves the pointer dangling; a small GUID-backed handle would make these references safe.
 - To be continued (But if you are a recruiter, feel free to ask me about my design decisions :).)
 
@@ -82,7 +83,7 @@ Run the unit tests with:
 ctest --test-dir build -C Debug
 ```
 
-Check a real project headlessly (from the engine root). It builds the project's scripts, loads and round-trips every scene and prefab, presses Play and clicks every in-game UI button, and with `--export` also exports and builds the standalone game:
+Check a real project headlessly (from the engine root). It builds the project's scripts, loads and round-trips every scene and prefab, presses Play and clicks every in-game UI button, and with `--export` also exports and builds the standalone game, then runs it for 120 frames and checks it exits cleanly:
 
 ```bash
 build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets"

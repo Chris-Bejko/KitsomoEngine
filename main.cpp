@@ -1,7 +1,7 @@
 #include "EditorApp.h"
 #include "Logger.h"
 
-// The editor. (The exported game has its own main: Export/Generated/RuntimeMain.cpp.)
+// The editor. (The exported game runs RuntimeApp instead; see Runtime/RuntimeApp.h.)
 int main()
 {
     EditorApp &editor = EditorApp::get();
