@@ -29,7 +29,7 @@ This project was also heavily influenced by the game I made as a remake of [Colo
 - Versioned JSON scene and prefab format with typed values; older files are migrated on load
 - Asset references (textures, sounds, prefabs) are stored relative to the project, so scenes work wherever the project or an exported game lives
 - Export to a standalone game from inside the editor (the game ships without any editor code)
-- CI on every pull request: the build, the unit tests, and a headless project check that loads, plays, exports and runs a real project (Color Bullets)
+- Unit tests and CI on every pull request, plus a headless project check that loads, plays and exports a real project
 
 ## Architecture
 
