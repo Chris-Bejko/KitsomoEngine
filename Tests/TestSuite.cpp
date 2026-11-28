@@ -19,6 +19,7 @@
 #include "ExportSafety.h"
 #include "Component.h"
 #include "Handle.h"
+#include "AssetReference.h"
 #include <memory>
 #include <vector>
 #include <fstream>
@@ -889,6 +890,43 @@ namespace
         fs::remove_all(base);
     }
 
+    void AssetPathsAreStoredRelativeToTheProject()
+    {
+        const char* testName = "Assets.PathsAreStoredRelativeToTheProject";
+        namespace fs = std::filesystem;
+
+        const fs::path base = fs::temp_directory_path() / "kitsomo_asset_path_test";
+        fs::remove_all(base);
+        const fs::path project = base / "My Game";
+        fs::create_directories(project / "Assets" / "Textures");
+        std::ofstream(project / "Assets" / "Textures" / "a.png") << "x";
+
+        AssetReference::SetProjectRoot(project);
+
+        // Inside the project -> relative, forward slashes.
+        CHECK(testName, AssetReference::ToStoredPath((project / "Assets" / "Textures" / "a.png").string()) == "Assets/Textures/a.png");
+        CHECK(testName, AssetReference::ToStoredPath("Assets\\Textures\\a.png") == "Assets/Textures/a.png");
+        CHECK(testName, AssetReference::ToStoredPath("") == "");
+
+        // Saved on another PC / before the project moved -> cut at "Assets".
+        CHECK(testName, AssetReference::ToStoredPath("C:\\Users\\someone\\Projects\\My Game\\Assets\\Textures\\a.png") ==
+                            "Assets/Textures/a.png");
+        // A folder named Assets above the project: the one that exists wins.
+        CHECK(testName, AssetReference::ToStoredPath("D:\\Assets\\Games\\My Game\\Assets\\Textures\\a.png") ==
+                            "Assets/Textures/a.png");
+        // Nothing to make portable: unchanged.
+        CHECK(testName, AssetReference::ToStoredPath("D:\\Elsewhere\\b.png") == fs::path("D:\\Elsewhere\\b.png").lexically_normal().string());
+
+        // Relative paths resolve against the project, not the working directory.
+        TestAssetReference asset;
+        asset.SetPath((project / "Assets" / "Textures" / "a.png").string());
+        CHECK(testName, asset.GetPath() == "Assets/Textures/a.png");
+        CHECK(testName, asset.Resolve(asset.GetPath()) == project.lexically_normal() / "Assets/Textures/a.png");
+
+        AssetReference::SetProjectRoot({});
+        fs::remove_all(base);
+    }
+
     struct HandleTestComponent : public Component
     {
     };
@@ -970,6 +1008,7 @@ namespace
         {"Export.RefusesEngineAndProjectFolders", ExportSafetyRefusesEngineAndProjectFolders},
         {"Export.OnlyClearsExportFolders", ExportSafetyOnlyClearsExportFolders},
         {"Handle.ReadsNullOnceTheObjectIsDestroyed", HandlesReadNullOnceTheObjectIsDestroyed},
+        {"Assets.PathsAreStoredRelativeToTheProject", AssetPathsAreStoredRelativeToTheProject},
     };
 
     bool RunTest(const TestCase& testCase)

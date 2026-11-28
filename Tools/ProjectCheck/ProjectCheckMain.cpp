@@ -16,6 +16,8 @@
 // <project>/Generated/ProjectCheck/. Exit code 0 = all passed.
 
 #include <algorithm>
+#include <cctype>
+#include <functional>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +31,7 @@
 #include "ComponentRefField.h"
 #include "ComponentRegistry.h"
 #include "EntityRefField.h"
+#include "AssetReference.h"
 #include "Handle.h"
 #include "SerializableScript.h"
 #include "Transform.h"
@@ -174,6 +177,11 @@ namespace
         if (original.is_string())
         {
             const std::string text = original.get<std::string>();
+
+            // An absolute asset path in an older file is saved project-relative
+            // (the migration NoteAbsolutePathsInFile reports).
+            if (saved.is_string() && fs::path(text).is_absolute() && AssetReference::ToStoredPath(text) == saved.get<std::string>())
+                return true;
 
             if (saved.is_number())
             {
@@ -555,6 +563,57 @@ namespace
         }
     }
 
+    // Every asset reference (texture, sound, prefab) must be stored relative
+    // to the project (so exported games and other PCs find it) and exist.
+    void CheckAssets(FileResult &result)
+    {
+        for (auto &entity : Engine::get().GetManager()->GetEntities())
+        {
+            for (auto &component : entity->GetComponents())
+            {
+                for (auto &field : component->GetSerializedFields())
+                {
+                    if (std::string(field->GetTypeName()) != "asset")
+                        continue;
+                    const json stored = field->Serialize();
+                    if (!stored.is_string() || stored.get<std::string>().empty())
+                        continue;
+                    const std::string path = stored.get<std::string>();
+                    const std::string where = "'" + entity->GetName() + "' / " + ComponentTypeName(typeid(*component)) + "." +
+                                              field->GetName();
+                    if (fs::path(path).is_absolute())
+                        result.failures.push_back(where + ": asset path is absolute (" + path +
+                                                  "); an exported game or another PC won't find it");
+                    else if (!fs::exists(SceneManager::get().ResolveProjectPath(path)))
+                        result.failures.push_back(where + ": asset file missing: " + path);
+                }
+            }
+        }
+    }
+
+    // Absolute paths written in the file itself (older saves). They load fine
+    // (they are made relative on load); saving the file stores them relative.
+    void NoteAbsolutePathsInFile(const json &value, FileResult &result)
+    {
+        size_t count = 0;
+        std::function<void(const json &)> walk = [&](const json &v) {
+            if (v.is_string())
+            {
+                const std::string s = v.get<std::string>();
+                if (s.size() > 2 && std::isalpha(static_cast<unsigned char>(s[0])) && s[1] == ':' && (s[2] == '\\' || s[2] == '/'))
+                    ++count;
+            }
+            else if (v.is_structured())
+            {
+                for (const auto &child : v)
+                    walk(child);
+            }
+        };
+        walk(value);
+        if (count > 0)
+            result.notes.push_back(std::to_string(count) + " absolute path(s) in the file (loaded as project-relative; re-save to store them relative)");
+    }
+
     // Inspect the CURRENT pointers of reference fields (no re-resolving):
     // a pointer must be null or point at a live entity/component.
     void CheckLivePointers(FileResult &result, const std::string &phase)
@@ -631,6 +690,8 @@ namespace
             result.failures.push_back(std::to_string(expected) + " entities in file, " + std::to_string(loaded) + " loaded");
 
         CheckReferences(result);
+        CheckAssets(result);
+        NoteAbsolutePathsInFile(original, result);
 
         json firstSave;
         const fs::path firstPath = outDir / (sceneName + ".1.scene");
@@ -743,6 +804,8 @@ namespace
             result.failures.push_back("SpawnPrefab returned nothing");
             return result;
         }
+        CheckAssets(result);
+        NoteAbsolutePathsInFile(original, result);
 
         const size_t expected = original["entities"].size();
         const size_t spawned = CountHierarchy(root);

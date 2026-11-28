@@ -206,6 +206,7 @@ if(BUILD_TESTING)
     add_engine_unit_test(Export.RefusesEngineAndProjectFolders)
     add_engine_unit_test(Export.OnlyClearsExportFolders)
     add_engine_unit_test(Handle.ReadsNullOnceTheObjectIsDestroyed)
+    add_engine_unit_test(Assets.PathsAreStoredRelativeToTheProject)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)

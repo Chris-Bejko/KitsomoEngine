@@ -1,6 +1,7 @@
 #include "SceneManager.h"
 #include "Engine.h"
 #include "Logger.h"
+#include "AssetReference.h"
 #include <filesystem>
 #include <algorithm>
 
@@ -145,6 +146,7 @@ bool SceneManager::OpenProject(const std::string& path)
 void SceneManager::ClearProjectRoot()
 {
     projectRoot.clear();
+    AssetReference::SetProjectRoot({});
     currentScene.clear();
     loadedScenes.clear();
 }
@@ -153,6 +155,8 @@ void SceneManager::SetProjectRoot(const std::string& path)
 {
     projectRoot = std::filesystem::absolute(path);
     std::filesystem::create_directories(projectRoot);
+    // Asset paths are stored relative to this and resolved against it.
+    AssetReference::SetProjectRoot(projectRoot);
 }
 
 std::string SceneManager::GetProjectRoot() const
