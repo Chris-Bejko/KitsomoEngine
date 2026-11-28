@@ -15,7 +15,6 @@
 #include "UIText.h"
 #include "Canvas.h"
 #include "Logger.h"
-#include "EditorSprite.h"
 #include "GUIDGenerator.h"
 #include "ComponentRegistry.h"
 // #include "Components/BoxCollider.h"
@@ -30,7 +29,6 @@ std::string EntityGUIDOf(const Component *component)
 Entity::Entity(std::string name, std::string guid)
 {
 	this->transform = this->AddComponent<Transform>(0, 0);
-	this->AddComponent<EditorSprite>();
 	if (guid.empty())
 	{
 		this->m_guid = EngineGUID::Generate();
@@ -112,7 +110,7 @@ std::vector<SerializedComponent> Entity::GetSerializedComponents()
 
 		// Serialize every component the loader can recreate, including ones
 		// with no fields (previously dropped on save). Editor-only types such
-		// as EditorSprite are not registered and are skipped.
+		// as the old EditorSprite are not registered and are skipped.
 		std::string componentName = ComponentTypeName(typeid(*component));
 
 		if (ComponentRegistry::get().GetAll().count(componentName) == 0)

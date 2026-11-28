@@ -24,6 +24,8 @@
 #include "StatusManager.h"
 #include "Sprite.h"
 #include "EventSystem.h"
+#include "SceneSelectionTool.h"
+#include "ColliderEditTool.h"
 #include "GUIDRemap.h"
 #include "SceneFormat.h"
 #include <unordered_map>
@@ -189,6 +191,8 @@ void Engine::Render()
 {
 	window->clear();
 	manager->draw();
+	SceneSelectionTool::get().Draw();
+	ColliderEditTool::get().Draw();
 	GizmoSystem::get().Draw();
 	ImGui::SFML::Render(GetWindow());
 	window->display();
@@ -206,6 +210,8 @@ void Engine::Update()
 	case EngineState::Running:
 	{
 		manager->updateEngine(dt);
+		SceneSelectionTool::get().Update(dt);
+		ColliderEditTool::get().Update();
 		UpdateEditorCamera(dt);
 		GizmoSystem::get().Update(dt);
 		break;
@@ -213,6 +219,8 @@ void Engine::Update()
 	case EngineState::Paused:
 	{
 		manager->updateEngine(dt);
+		SceneSelectionTool::get().Update(dt);
+		ColliderEditTool::get().Update();
 		GizmoSystem::get().Update(dt);
 		UpdateEditorCamera(dt);
 		break;
@@ -439,7 +447,8 @@ std::string Engine::GetDraggedEntity()
 
 void Engine::TriggerDragging(std::string newDragged)
 {
-	if (manager->IsInColliderEditMode())
+	// A collider being shaped in the scene view owns the mouse.
+	if (ColliderEditTool::get().IsEditingAny())
 		return;
 	draggedEntity = newDragged;
 }
@@ -1438,8 +1447,8 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 
 		for (const auto &c : e.GetComponents())
 		{
-			// Every Entity creates its own EditorSprite; old prefab files also
-			// stored one. Skip it quietly instead of warning "unknown".
+			// EditorSprite was an editor-only component (now SceneSelectionTool);
+			// old prefab files still list it. Skip it quietly.
 			if (c.GetType() == "EditorSprite")
 				continue;
 

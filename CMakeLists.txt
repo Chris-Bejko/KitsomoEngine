@@ -26,6 +26,7 @@ file(GLOB COMPONENTS_SOURCES  CONFIGURE_DEPENDS "Components/src/*.cpp")
 file(GLOB PROJECT_EXPLORER_SOURCES  CONFIGURE_DEPENDS "ProjectExplorer/src/*.cpp")
 file(GLOB SERIALIZATION_SOURCES  CONFIGURE_DEPENDS "Serialization/src/*.cpp")
 file(GLOB COMMAND_SOURCES     CONFIGURE_DEPENDS "Commands/*.cpp")
+file(GLOB EDITOR_SOURCES      CONFIGURE_DEPENDS "Editor/src/*.cpp")
 list(REMOVE_ITEM ROOT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
 
 set(IMGUI_SOURCES
@@ -52,6 +53,7 @@ add_library(ECSEngineCore SHARED
     ${DIALOG_SOURCES}
     ${SERIALIZATION_SOURCES}
     ${COMMAND_SOURCES}
+    ${EDITOR_SOURCES}
 )
 
 set_target_properties(ECSEngineCore PROPERTIES 
@@ -79,6 +81,7 @@ target_include_directories(ECSEngineCore PUBLIC
     Collision/
     Commands/
     UI/
+    Editor/include/
 )
 
 target_include_directories(ECSEngine PRIVATE .)
@@ -100,6 +103,7 @@ if(ECSEngine_COMPILE_ALL_FOR_COVERAGE)
         ${DIALOG_SOURCES}
         ${SERIALIZATION_SOURCES}
         ${COMMAND_SOURCES}
+        ${EDITOR_SOURCES}
     )
 
     target_include_directories(ECSEngineCoverageObjects PRIVATE
@@ -120,6 +124,7 @@ if(ECSEngine_COMPILE_ALL_FOR_COVERAGE)
         Collision/
         Commands/
         UI/
+        Editor/include/
     )
 endif()
 

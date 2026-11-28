@@ -35,16 +35,13 @@ public:
     // Must implement
     virtual bool Intersects(Collider &other) = 0;
     virtual sf::FloatRect GetBounds() = 0;
-    virtual void DrawDebug() = 0;
     virtual ColliderType GetType() = 0;
 
     // Shared behaviour
     std::string GetCollisionTag() { return collisionTag; }
     void SetCollisionTag(const std::string &tag) { collisionTag = tag; }
     bool IsTrigger() { return isTrigger; }
-    bool editMode = false;
 
-    virtual void DrawEditorButton() override;
 
     // Collision callbacks forwarded from Entity
     void OnCollisionEnter(Collider &other) override {}
@@ -53,12 +50,10 @@ public:
     void OnTriggerExit(Collider &other) override {}
     void OnTriggerStay(Collider &other) override {}
     void OnCollisionStay(Collider &other) override {}
-    bool IsInEditMode() { return editMode; }
 
 protected:
     std::string collisionTag = "";
     bool isTrigger = false;
-    bool isEditMode = false;
     std::vector<SerializableVariable> serializables;
 
 private:

@@ -7,6 +7,7 @@
 #include "DialogManager.h"
 #include "Transform.h"
 #include "FieldDrawers.h"
+#include "ComponentInspectors.h"
 #include "SerializableScript.h"
 REGISTER_DIALOG(InspectorDialog);
 
@@ -181,7 +182,7 @@ void InspectorDialog::Draw()
 				uniqueFieldId++;
 			}
 			// Fields
-			e->DrawEditorButton();
+			ComponentInspectorRegistry::get().DrawExtras(*e, displayEntity);
 			ImGui::EndChild();
 			ImGui::PopStyleColor();
 			ImGui::Spacing();

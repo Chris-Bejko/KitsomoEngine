@@ -27,6 +27,7 @@ public:
     void FireOnHoverExit() { for (auto& f : onHoverExitListeners) f(); }
 
     bool IsInteractable() { return interactable; }
+    void SetInteractable(bool value) { interactable = value; }
 
     // Visual states
     sf::Color normalColor     = sf::Color(255, 255, 255, 200);
@@ -37,7 +38,6 @@ public:
     bool isHovered = false;
     bool isPressed = false;
 
-    void DrawEditorButton() override;
 private:
     Entity* targetText;
     std::vector<std::function<void()>> onClickListeners;

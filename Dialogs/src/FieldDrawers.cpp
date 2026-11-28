@@ -82,7 +82,7 @@ namespace
     }
 
     // First component of `entity` matching the type hint. With no hint, the
-    // always-present Transform/EditorSprite are skipped so a drop picks the
+    // always-present Transform (and legacy EditorSprite) are skipped so a drop picks the
     // component the user most likely meant.
     template <typename Accept>
     void ForEachCandidateComponent(Entity *entity, const std::string &typeHint, Accept &&accept)

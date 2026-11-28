@@ -26,9 +26,21 @@ public:
     void updateEngine(float dt) override;
 
     CanvasRenderMode GetRenderMode() { return renderMode; }
-    void SetRenderMode(CanvasRenderMode mode) { renderMode = mode; }
+    // Keeps the serialized string in sync, so the change is saved.
+    void SetRenderMode(CanvasRenderMode mode)
+    {
+        renderMode = mode;
+        renderModeString = mode == CanvasRenderMode::WorldSpace ? "WorldSpace" : "ScreenSpace";
+    }
 
-    void DrawEditorButton() override;
+    CanvasScaleMode GetScaleMode() const { return scaleMode; }
+    void SetScaleMode(CanvasScaleMode mode)
+    {
+        scaleMode = mode;
+        scaleModeString = mode == CanvasScaleMode::ConstantPixelSize ? "ConstantPixelSize" : "ScaleWithScreenSize";
+    }
+
+    Vector2F GetReferenceResolution() const { return referenceResolution; }
     void OnFieldChanged(const std::string &fieldName) override
     {
         if (fieldName == "renderMode")

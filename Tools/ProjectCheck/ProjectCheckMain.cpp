@@ -26,7 +26,9 @@
 #include <string>
 #include <vector>
 
+#include "ComponentRefField.h"
 #include "ComponentRegistry.h"
+#include "EntityRefField.h"
 #include "Engine.h"
 #include "Entity.h"
 #include "FieldJson.h"
@@ -34,6 +36,7 @@
 #include "ReferenceLookup.h"
 #include "SceneFormat.h"
 #include "SceneManager.h"
+#include "UIButton.h"
 #include "nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
@@ -319,6 +322,89 @@ namespace
                                       secondPath.filename().string() + ")");
     }
 
+    // Every saved entity/component reference must point at something that
+    // exists once the scene is loaded (what Play's Awake relies on).
+    void CheckReferences(FileResult &result)
+    {
+        for (auto &entity : Engine::get().GetManager()->GetEntities())
+        {
+            for (auto &component : entity->GetComponents())
+            {
+                for (auto &field : component->GetSerializedFields())
+                {
+                    const std::string kind = field->GetTypeName();
+                    const json stored = field->Serialize(); // before Resolve() can clear it
+                    field->Resolve();
+
+                    const std::string where = "'" + entity->GetName() + "' / " + ComponentTypeName(typeid(*component)) + "." +
+                                              field->GetName();
+
+                    if (kind == "component_ref")
+                    {
+                        auto *ref = static_cast<ComponentRefField *>(field.get());
+                        if (!stored.is_null() && !ref->Get())
+                            result.failures.push_back(where + ": component reference " + stored.dump() + " does not resolve");
+                    }
+                    else if (kind == "entity_ref")
+                    {
+                        auto *ref = static_cast<EntityRefField *>(field.get());
+                        if (!stored.is_null() && !ref->Get())
+                            result.failures.push_back(where + ": entity reference " + stored.dump() + " does not resolve");
+                    }
+                }
+            }
+        }
+    }
+
+    // Inspect the CURRENT pointers of reference fields (no re-resolving):
+    // a pointer must be null or point at a live entity/component.
+    void CheckLivePointers(FileResult &result, const std::string &phase)
+    {
+        for (auto &entity : Engine::get().GetManager()->GetEntities())
+        {
+            for (auto &component : entity->GetComponents())
+            {
+                for (auto &field : component->GetSerializedFields())
+                {
+                    const std::string kind = field->GetTypeName();
+                    const std::string where = phase + ": '" + entity->GetName() + "' / " + ComponentTypeName(typeid(*component)) + "." + field->GetName();
+                    if (kind == "component_ref")
+                    {
+                        auto *ref = static_cast<ComponentRefField *>(field.get());
+                        if (ref->Get() && !ReferenceLookup::IsLive(ref->Get()))
+                            result.failures.push_back(where + ": DANGLING component pointer");
+                        else if (!ref->Get() && ref->IsMissing())
+                        {
+                            const json stored = ref->Serialize();
+                            std::string detail = " stored=" + stored.dump();
+                            if (Entity *target = ReferenceLookup::FindEntity(stored.value("entity", "")))
+                            {
+                                detail += " entity found ('" + target->GetName() + "'), its components:";
+                                for (auto &c : target->GetComponents())
+                                    detail += " " + ComponentTypeName(typeid(*c)) + "=" + c->GetGUID().substr(0, 8);
+                            }
+                            else
+                                detail += " entity NOT found";
+                            Component *found = ReferenceLookup::FindComponent(stored.value("entity", ""), stored.value("component", ""));
+                            detail += found ? (" | FindComponent -> " + ComponentTypeName(typeid(*found))) : " | FindComponent -> null";
+                            ref->Resolve();
+                            detail += ref->Get() ? " | Resolve() fixed it" : " | Resolve() still null (setter rejected it)";
+                            result.failures.push_back(where + ": unresolved component reference" + detail);
+                        }
+                    }
+                    else if (kind == "entity_ref")
+                    {
+                        auto *ref = static_cast<EntityRefField *>(field.get());
+                        if (ref->Get() && !ReferenceLookup::IsLive(ref->Get()))
+                            result.failures.push_back(where + ": DANGLING entity pointer");
+                        else if (!ref->Get() && ref->IsMissing())
+                            result.failures.push_back(where + ": unresolved entity reference");
+                    }
+                }
+            }
+        }
+    }
+
     // ---- per-file checks -------------------------------------------------------
 
     FileResult CheckScene(const std::string &sceneName, const fs::path &outDir)
@@ -345,6 +431,8 @@ namespace
         if (loaded != expected)
             result.failures.push_back(std::to_string(expected) + " entities in file, " + std::to_string(loaded) + " loaded");
 
+        CheckReferences(result);
+
         json firstSave;
         const fs::path firstPath = outDir / (sceneName + ".1.scene");
         if (!SaveAndRead(firstPath, firstSave, result))
@@ -369,6 +457,56 @@ namespace
                 result.failures.push_back(where + ": parent changed");
             CompareEntities(e, *it->second, where, result);
         }
+
+        // Play for a couple of seconds, Stop, and check Stop restored the scene.
+        std::cout << "[check] playing scene '" << sceneName << "'..." << std::endl;
+        Engine &engine = Engine::get();
+        g_log.Clear();
+        // Two Play/Stop cycles: the second plays the scene Stop rebuilt.
+        for (int cycle = 1; cycle <= 2; ++cycle)
+        {
+            std::cout << "[check]   play cycle " << cycle << std::endl;
+            engine.SetEngineState(EngineState::PlayMode); // snapshot + Awake
+            CheckLivePointers(result, "play cycle " + std::to_string(cycle) + " after Awake");
+            std::cout << "[check]     pointers checked (" << result.failures.size() << " failures so far)" << std::endl;
+            for (const auto &f : result.failures) std::cout << "[check]       " << f << std::endl;
+            auto *manager = engine.GetManager();
+            const float dt = 1.f / 60.f;
+            auto runFrames = [&](int count) {
+                for (int frame = 0; frame < count; ++frame)
+                {
+                    manager->fixedUpdate(dt);
+                    manager->Collisions();
+                    manager->update(dt);
+                    engine.ProcessDestroyQueue();
+                }
+            };
+            runFrames(120);
+
+            // Click every in-game UI button in turn (menus often activate the
+            // actual gameplay entities), playing a second after each click.
+            std::vector<std::string> buttons;
+            for (auto &e : manager->GetEntities())
+                if (e->HasComponent<UIButton>())
+                    buttons.push_back(e->GetGUID());
+            for (const std::string &guid : buttons)
+            {
+                Entity *e = ReferenceLookup::FindEntity(guid);
+                if (!e || !e->HasComponent<UIButton>())
+                    continue;
+                std::cout << "[check]     click '" << e->GetName() << "'" << std::endl;
+                e->GetComponent<UIButton>().FireOnClick();
+                runFrames(60);
+            }
+
+            engine.SetEngineState(EngineState::Running); // Stop: restore the snapshot
+        }
+        CollectLog(result, "play");
+        std::cout << "[check] stopped." << std::endl;
+
+        json afterStop;
+        if (SaveAndRead(outDir / (sceneName + ".afterStop.scene"), afterStop, result) && afterStop != firstSave)
+            result.failures.push_back("Play -> Stop did not restore the scene exactly");
 
         CheckStable(firstSave, firstPath, outDir / (sceneName + ".2.scene"), result);
         return result;

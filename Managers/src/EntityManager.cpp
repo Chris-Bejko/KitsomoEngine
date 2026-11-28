@@ -224,19 +224,6 @@ void EntityManager::RemoveEntityByGUID(const std::string &guid)
 					   }),
 		entities.end());
 }
-bool EntityManager::IsInColliderEditMode()
-{
-	for (auto &entity : entities)
-	{
-		Collider *coll = entity->GetComponentOfType<Collider>();
-		if (!coll)
-			continue;
-		if (coll->IsInEditMode())
-			return true;
-	}
-	return false;
-}
-
 void EntityManager::Awake()
 {
 	ValidateAdded();
