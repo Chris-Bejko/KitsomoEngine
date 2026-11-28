@@ -1,25 +1,21 @@
-#include <iostream>
-#include <stdio.h>
-#include <SFML/Graphics.hpp>
-#include "Engine.h"
-#include "imgui.h"
-#include "imgui-SFML.h"
+#include "EditorApp.h"
 #include "Logger.h"
 
+// The editor. (The exported game has its own main: Export/Generated/RuntimeMain.cpp.)
 int main()
 {
+    EditorApp &editor = EditorApp::get();
+    editor.Init();
 
-    auto& engine = Engine::get();
-    engine.Init();
-
-    while (engine.IsRunning())
+    while (editor.IsRunning())
     {
-        engine.Events();
-        engine.Update();
-        engine.Render();
+        editor.Events();
+        editor.Update();
+        editor.Render();
     }
+
     LOG_INFO("EXITING");
-    engine.Shutdown();
+    editor.Shutdown();
 
     return 0;
 }

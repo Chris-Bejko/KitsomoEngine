@@ -4,6 +4,7 @@
 #include "ColorPalletes.h"
 #include "SceneManager.h"
 #include "Engine.h"
+#include "EditorApp.h"
 #include "EventSystem.h"
 #include "GizmoSystem.h"
 #include "DialogManager.h"
@@ -49,21 +50,21 @@ void ToolbarDialog::Draw()
 		return;
 	}
 
-	switch (Engine::get().GetCurrentState())
+	switch (EditorApp::get().GetPlayState())
 	{
-	case EngineState::Running:
+	case EditorApp::PlayState::Edit:
 		if (stateButton("  Play", COLOR_SUCCESS, pressed))
 			OnPlay();
 		break;
 
-	case EngineState::PlayMode:
+	case EditorApp::PlayState::Playing:
 		if (stateButton(" Pause", COLOR_WARNING, pressed))
 			OnPause();
 		ImGui::SameLine();
         if(stateButton(" Reset", COLOR_DANGER, pressed))
 			OnReset();
 		break;
-	case EngineState::Paused:
+	case EditorApp::PlayState::Paused:
 		if (stateButton("  Play", COLOR_SUCCESS, pressed))
 			OnPlay();
 		break;
@@ -106,7 +107,7 @@ void ToolbarDialog::Draw()
 	ImGui::SameLine();
 	if (ImGui::Button("Reload Scripts", ImVec2(110, 28)))
 	{
-		Engine::get().RequestScriptRecompile();
+		EditorApp::get().RequestScriptRecompile();
 	}
     if (ImGui::Button("Export", ImVec2(80, 28)))
         EventSystem::get().Fire(OpenExportDialogEvent{});
@@ -116,17 +117,17 @@ void ToolbarDialog::Draw()
 
 void ToolbarDialog::OnPlay()
 {
-	Engine::get().SetEngineState(EngineState::PlayMode);
+	EditorApp::get().Play();
 }
-void ToolbarDialog::OnPause() { Engine::get().SetEngineState(EngineState::Paused); }
+void ToolbarDialog::OnPause() { EditorApp::get().Pause(); }
 void ToolbarDialog::OnReset()
 {
-	Engine::get().SetEngineState(EngineState::Running);
+	EditorApp::get().Stop();
 }
 
 void ToolbarDialog::DrawScriptStatus()
 {
-	if (Engine::get().pendingRecompile)
+	if (EditorApp::get().IsRecompiling())
 	{
 		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f),
 						   "● Recompiling...");

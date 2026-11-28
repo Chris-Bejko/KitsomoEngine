@@ -1,5 +1,6 @@
 #include "imguiHandler.h"
 #include "imgui-SFML.h"
+#include "EditorApp.h"
 #include "Logger.h"
 #include "CommandHistory.h"
 #include "Commands/CopyEntityCommand.h"
@@ -77,7 +78,7 @@ void ImguiHandler::Update(sf::Time rest)
 	ImGui::SFML::Update(window, rest);
 
 	// Handle entity keyboard shortcuts only in editor mode
-	if (Engine::get().GetCurrentState() == EngineState::Running)
+	if (EditorApp::get().GetPlayState() == EditorApp::PlayState::Edit)
 	{
 		HandleKeyboardShortcuts();
 	}

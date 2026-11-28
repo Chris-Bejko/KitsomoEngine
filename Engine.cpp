@@ -5,13 +5,9 @@
 #include "Transform.h"
 #include "ComponentRegistry.h"
 #include <cassert>
-#include "imgui.h"
-#include "imgui-sfml.h"
-#include "imguiHandler.h"
 #include <fstream>
 #include "Timedelta.h"
 #include "Logger.h"
-#include "GizmoSystem.h"
 #include "ProjectModuleLoader.h"
 #include "UI/UIEventSystem.h"
 #include "AssetManager.h"
@@ -19,13 +15,8 @@
 #include "nlohmann/json.hpp"
 #include "PlayerPrefs.h"
 #include "SceneManager.h"
-#include "DialogManager.h"
-#include "ConsoleManager.h"
-#include "StatusManager.h"
 #include "Sprite.h"
 #include "EventSystem.h"
-#include "SceneSelectionTool.h"
-#include "ColliderEditTool.h"
 #include "GUIDRemap.h"
 #include "SceneFormat.h"
 #include <unordered_map>
@@ -37,13 +28,7 @@ using json = nlohmann::json;
 // One entity as scene/prefab JSON (shared by Save and SavePrefab).
 static json EntityToJson(Entity &entity, const std::string &parentGUID);
 
-Engine::Engine()
-{
-	isRunning = false;
-	currentState = EngineState::Running;
-	previousState = EngineState::Paused;
-	entitiesAwaken = false;
-}
+Engine::Engine() = default;
 
 Engine::~Engine()
 {
@@ -70,67 +55,62 @@ void Engine::Quit()
 	isRunning = false;
 }
 
-void Engine::SubscribeEvents()
+void Engine::InitCore(const std::string &windowTitle, unsigned frameLimit, bool visible)
 {
-	SUBSCRIBE_EVENT(OpenProjectEvent, OpenProject);
+	window = std::make_unique<sf::RenderWindow>(sf::VideoMode(SCREEN_WIDTH, SCREEN_HEIGHT), windowTitle,
+												visible ? sf::Style::Default : sf::Style::None);
+	window->setVisible(visible);
+	window->setFramerateLimit(frameLimit);
 
-	// EventSystem::get().Subscribe<OpenProjectEvent>([this](const OpenProjectEvent& event)
-	// {
-	// 	this->OpenProject(event.projectPath);
-	// });
-}
-void Engine::Init()
-{
-	window = std::make_unique<sf::RenderWindow>(sf::VideoMode(1280, 720), "SFML works!");
-	window->setFramerateLimit(1000);
-	if (!ImGui::SFML::Init(GetWindow()))
-	{
-		LOG_ERROR("Error initializing IMGUI window");
-	}
-	else
-	{
-		imguiInitialized = true;
-		LOG_INFO("Window initialized");
-	}
-	ImguiHandler::ApplyEditorStyle();
-	Logger::get().SetCallback([](LogLevel level, const std::string &message)
-							  {
-    ImVec4 color;
-    switch (level)
-    {
-    case LogLevel::Info:    color = ImVec4(0.9f, 0.9f, 0.9f, 1.0f); break;
-    case LogLevel::Warning: color = ImVec4(0.95f, 0.78f, 0.2f, 1.0f); break;
-    case LogLevel::Error:   color = ImVec4(1.0f, 0.3f, 0.3f, 1.0f); break;
-    case LogLevel::Debug:   color = ImVec4(0.4f, 0.85f, 1.0f, 1.0f); break;
-    default:                color = ImVec4(1.0f, 1.0f, 1.0f, 1.0f); break;
-    }
-
-    ConsoleManager::get().AddToConsole(message, level); });
 	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
-	// To Do: Extract functions to make this a bit clearer.. should the engine be responsible for assigning dialogs, or the dialog system itself? Or the dialogs should autoregister themselves like components do? Hmm.
 	manager = std::make_unique<EntityManager>();
 	projectModuleLoader = std::make_unique<ProjectModuleLoader>();
 	SceneManager::get().Init();
 	AssetManager::get().loadFont("dmPrison", "Assets/fonts/Domestic Prison.ttf");
-	std::ofstream txtFile;
+	// (Only the editor used to load these, so the exported game lost saved
+	// data such as high scores on every launch.)
 	PlayerPrefs::get().Load();
 	RegisterComponents();
-	SubscribeEvents();
 	isRunning = true;
 }
 
 void Engine::InitHeadless()
 {
-	window = std::make_unique<sf::RenderWindow>(sf::VideoMode(SCREEN_WIDTH, SCREEN_HEIGHT), "Kitsomo (headless)", sf::Style::None);
-	window->setVisible(false);
+	InitCore("Kitsomo (headless)", 0, /*visible=*/false);
+}
 
-	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
-	manager = std::make_unique<EntityManager>();
-	projectModuleLoader = std::make_unique<ProjectModuleLoader>();
-	SceneManager::get().Init();
-	AssetManager::get().loadFont("dmPrison", "Assets/fonts/Domestic Prison.ttf");
-	RegisterComponents();
-	isRunning = true;
+void Engine::PollEvents(const std::function<void(const sf::Event &)> &onEvent)
+{
+	sf::Event event;
+	while (window->pollEvent(event))
+	{
+		if (event.type == sf::Event::Closed)
+			Quit();
+		if (onEvent)
+			onEvent(event);
+	}
+}
+
+sf::Time Engine::TickClock()
+{
+	sf::Time elapsed = deltaClock.restart();
+	if (elapsed.asSeconds() <= 0.f)
+		elapsed = sf::seconds(1.f / 60.f);
+	dt = elapsed.asSeconds();
+	Timedelta::deltaTime = dt;
+	return elapsed;
+}
+
+void Engine::DrawWorld()
+{
+	manager->draw();
+}
+
+void Engine::BeginPlay()
+{
+	manager->Awake();
+	ResetFixedTimestep();
+	playing = true;
 }
 
 void Engine::Shutdown()
@@ -146,17 +126,13 @@ void Engine::Shutdown()
 	if (projectModuleLoader)
 		projectModuleLoader->StopWatching();
 
-	// 2. Drop editor references, then destroy every entity (OnDestroy runs
-	//    for all of them first). Must happen before the scripts DLL unloads:
-	//    project components' code and vtables live in it.
-	GizmoSystem::get().Dispose();
+	// 2. Destroy every entity (OnDestroy runs for all of them first). Must
+	//    happen before the scripts DLL unloads: project components' code and
+	//    vtables live in it. (EditorApp::Shutdown drops editor state first.)
 	UIEventSystem::get().Clear();
 	destroyQueue.clear();
 	if (manager)
-	{
-		ClearInspector();
 		manager->DestroyAllEntities();
-	}
 
 	// 3. Unload the scripts DLL (unregistering its components first, so no
 	//    descriptor keeps a pointer into unloaded code).
@@ -173,12 +149,7 @@ void Engine::Shutdown()
 	//    calls; stop forwarding to it.
 	Logger::get().SetCallback(nullptr);
 
-	// 6. UI and window last.
-	if (imguiInitialized)
-	{
-		ImGui::SFML::Shutdown();
-		imguiInitialized = false;
-	}
+	// 6. Window last.
 	if (window)
 	{
 		window->close();
@@ -187,85 +158,12 @@ void Engine::Shutdown()
 	manager.reset();
 }
 
-void Engine::Render()
-{
-	window->clear();
-	manager->draw();
-	SceneSelectionTool::get().Draw();
-	ColliderEditTool::get().Draw();
-	GizmoSystem::get().Draw();
-	ImGui::SFML::Render(GetWindow());
-	window->display();
-}
-
-void Engine::Update()
-{
-	if (this->loading)
-		return;
-	ProcessHotReloading();
-	ProcessDestroyQueue();
-	bool checkBox;
-	switch (currentState)
-	{
-	case EngineState::Running:
-	{
-		manager->updateEngine(dt);
-		SceneSelectionTool::get().Update(dt);
-		ColliderEditTool::get().Update();
-		UpdateEditorCamera(dt);
-		GizmoSystem::get().Update(dt);
-		break;
-	}
-	case EngineState::Paused:
-	{
-		manager->updateEngine(dt);
-		SceneSelectionTool::get().Update(dt);
-		ColliderEditTool::get().Update();
-		GizmoSystem::get().Update(dt);
-		UpdateEditorCamera(dt);
-		break;
-	}
-	case EngineState::PlayMode:
-	{
-		if (!entitiesAwaken)
-			break;
-
-		StepGameplay(dt);
-		break;
-	}
-	}
-	auto rest = deltaClock.restart();
-
-	if (rest.asSeconds() <= 0.f)
-	{
-		rest = sf::seconds(1.f / 60.f);
-	}
-	dt = rest.asSeconds();
-
-	// LOG_DEBUG("dt = ", dt, " | fps = ", 1.f / dt);
-	Timedelta::deltaTime = dt;
-	ImguiHandler::get().Update(rest);
-	DialogManager::get().Update();
-	ProcessDestroyQueue();
-	SystemsManager::get().Update();
-	StatusManager::get().Update(dt);
-	UIEventSystem::get().Update();
-}
-
 void Engine::UpdateRuntime()
 {
 	if (!isRunning || manager == nullptr)
 		return;
 
-	auto rest = deltaClock.restart();
-
-	if (rest.asSeconds() <= 0.f)
-	{
-		rest = sf::seconds(1.f / 60.f);
-	}
-	dt = rest.asSeconds();
-	Timedelta::deltaTime = dt;
-
+	TickClock();
 	StepGameplay(dt);
 	ProcessDestroyQueue();
 	SystemsManager::get().Update();
@@ -331,82 +229,6 @@ void Engine::QueueDestroyChildren(Entity *e)
 	}
 }
 
-void Engine::Events()
-{
-	sf::Event event;
-
-	while (window->pollEvent(event))
-	{
-		if (event.type == sf::Event::Closed)
-			Quit();
-
-		if (event.type == sf::Event::MouseWheelScrolled &&
-			sf::Keyboard::isKeyPressed(sf::Keyboard::LControl))
-		{
-			if (currentState == EngineState::Running || currentState == EngineState::Paused)
-			{
-				sf::View view = window->getView();
-				float zoomFactor = event.mouseWheelScroll.delta > 0 ? 0.9f : 1.1f;
-				view.zoom(zoomFactor);
-				window->setView(view);
-			}
-		}
-		// Editor UI input. (Kept as before: not forwarded while playing.)
-		if (imguiInitialized && !playing)
-		{
-			ImGui::SFML::ProcessEvent(event);
-		}
-	}
-}
-
-EngineState Engine::GetCurrentState()
-{
-	return currentState;
-}
-
-void Engine::SetEngineState(EngineState engineState)
-{
-	previousState = currentState;
-	currentState = engineState;
-	playing = (engineState == EngineState::PlayMode);
-	switch (engineState)
-	{
-	case EngineState::Running:
-	{
-		// Only a scene that actually entered play mode needs resetting.
-		// (Pause -> Stop without ever playing used to reload the scene from
-		// disk too, throwing away unsaved edits.)
-		if (previousState != EngineState::Running && entitiesAwaken)
-		{
-			Reset();
-			entitiesAwaken = false;
-		}
-		break;
-	}
-	case EngineState::Paused:
-	{
-		break;
-	}
-	case EngineState::PlayMode:
-	{
-		// manager->ValidateAdded();
-		if (!entitiesAwaken)
-		{
-			// Snapshot the edit-mode scene BEFORE Awake mutates anything.
-			playSnapshot = SnapshotScene();
-			hasPlaySnapshot = true;
-			Entity *selected = manager->GetSelectedEntity();
-			playSelectedGUID = selected ? selected->GetGUID() : "";
-
-			manager->Awake();
-			entitiesAwaken = true;
-			ResetFixedTimestep();
-		}
-		break;
-	}
-	}
-}
-
 bool Engine::IsRunning()
 {
 	return isRunning;
@@ -435,31 +257,12 @@ EntityManager *Engine::GetManager()
 	return manager.get();
 }
 
-bool Engine::DraggingEntity()
-{
-	return draggedEntity != "";
-}
-
-std::string Engine::GetDraggedEntity()
-{
-	return draggedEntity;
-}
-
-void Engine::TriggerDragging(std::string newDragged)
-{
-	// A collider being shaped in the scene view owns the mouse.
-	if (ColliderEditTool::get().IsEditingAny())
-		return;
-	draggedEntity = newDragged;
-}
-
 void Engine::PrepareForProjectModuleUnload()
 {
-	// Drop editor references to entities before they are destroyed, then
-	// destroy every entity: their vtables live in the DLL about to be unloaded.
-	ClearInspector();
-	GizmoSystem::get().SetSelectedEntity(nullptr);
+	// Destroy every entity: their vtables live in the DLL about to be
+	// unloaded. (ClearAllEntities also drops the selection.)
 	UIEventSystem::get().Clear();
+	destroyQueue.clear();
 	manager->ClearAllEntities();
 }
 
@@ -484,13 +287,6 @@ std::vector<SerializedEntity> Engine::SnapshotScene()
 
 	return snapshot;
 }
-void Engine::ClearInspector()
-{
-	manager->ClearInspector();
-	manager->SetSelectedEntity(nullptr);
-	draggedEntity = "";
-}
-
 void Engine::SetView(sf::View &view)
 {
 	window->setView(view);
@@ -526,11 +322,9 @@ void Engine::Save(const std::string &filename)
 		return;
 	}
 
-	if (reloadSnapshotPending)
+	if (!saveBlockedReason.empty())
 	{
-		// The scene is torn down after a failed script reload; saving now would
-		// overwrite the scene file with an empty/partial scene.
-		LOG_WARNING("Cannot save: scripts failed to load. Fix the scripts so the scene can be restored first.");
+		LOG_WARNING("Cannot save: ", saveBlockedReason);
 		return;
 	}
 
@@ -616,8 +410,7 @@ bool Engine::Load(std::string fileName)
 		return false;
 	}
 
-	if (IsEditorApp())
-		GizmoSystem::get().SetSelectedEntity(nullptr);
+	manager->SetSelectedEntity(nullptr);
 
 	std::vector<Entity *> created = SpawnEntities(entities);
 
@@ -768,11 +561,6 @@ void Engine::RegisterComponents()
 	}
 }
 
-void Engine::OpenProject(const OpenProjectEvent &event)
-{
-	this->OpenProject(event.projectPath);
-}
-
 bool Engine::OpenProject(const std::string &projectPath)
 {
 	LOG_INFO(
@@ -917,61 +705,8 @@ bool Engine::OpenProject(const std::string &projectPath)
 	LOG_INFO(
 		"OPEN PROJECT 13: RegisterComponents finished");
 
-	// ------------------------------------------------------------
-	// Editor-only functionality
-	// ------------------------------------------------------------
-	if (IsEditorApp())
-	{
-		LOG_INFO(
-			"OPEN PROJECT 14: Starting script watcher");
-
-		projectModuleLoader->StartWatching(
-			SceneManager::get().GetScriptsDirectory());
-
-		LOG_INFO(
-			"OPEN PROJECT 15: Script watcher started");
-
-		// Load an initial editor scene
-		auto availableScenes =
-			SceneManager::get().GetAvailableScenes();
-
-		LOG_INFO(
-			"OPEN PROJECT 16: Available scenes: ",
-			availableScenes.size());
-
-		if (std::find(
-				availableScenes.begin(),
-				availableScenes.end(),
-				"MainNew") != availableScenes.end())
-		{
-			LOG_INFO(
-				"OPEN PROJECT 17: Loading MainNew");
-
-			SceneManager::get().LoadScene(
-				"MainNew",
-				SceneLoadMode::Replace);
-		}
-		else if (!availableScenes.empty())
-		{
-			LOG_INFO(
-				"OPEN PROJECT 17: Loading first available scene");
-
-			SceneManager::get().LoadScene(
-				availableScenes.front(),
-				SceneLoadMode::Replace);
-		}
-		else
-		{
-			LOG_WARNING(
-				"OPEN PROJECT 17: No scenes available");
-		}
-	}
-	else
-	{
-		// Runtime scene is loaded by InitRuntime()
-		LOG_INFO(
-			"OPEN PROJECT 14: Runtime mode - skipping editor scene loading");
-	}
+	// The editor then starts the script watcher and opens a scene
+	// (EditorApp::OpenProject); the runtime loads its startup scene.
 
 	LOG_INFO(
 		"OPEN PROJECT 18: SUCCESS");
@@ -979,82 +714,6 @@ bool Engine::OpenProject(const std::string &projectPath)
 	EventSystem::get().Fire(ProjectLoadSuccessEvent{});
 
 	return true;
-}
-
-bool Engine::ReloadProjectScripts()
-{
-	if (!SceneManager::get().HasProjectRoot())
-	{
-		return false;
-	}
-
-	pendingRecompile = true;
-
-	// Snapshot the live scene in memory so unsaved editor changes survive the
-	// reload (the old code reloaded the scene file from disk). If a previous
-	// reload failed to load its DLL, the scene is already torn down and the
-	// pending snapshot is the only good copy, so keep it.
-	if (!reloadSnapshotPending)
-	{
-		reloadSnapshot = SnapshotScene();
-		reloadSnapshotPending = true;
-	}
-
-	if (!projectModuleLoader->RebuildProjectModule(SceneManager::get().GetProjectRootPath()))
-	{
-		pendingRecompile = false;
-
-		if (projectModuleLoader->HasLoadedModule())
-		{
-			// Compile failed before anything was unloaded: the scene is intact.
-			reloadSnapshot.clear();
-			reloadSnapshotPending = false;
-		}
-		else
-		{
-			// Old DLL unloaded but the new one failed to load. Drop factories
-			// that point into the unloaded DLL; keep the snapshot for next time.
-			RegisterComponents();
-			LOG_ERROR("Script module failed to load. The scene will be restored after the next successful "
-					  "reload; saving is disabled until then.");
-		}
-		return false;
-	}
-
-	manager->DestroyAllEntities();
-	RegisterComponents();
-	SpawnEntities(reloadSnapshot);
-
-	reloadSnapshot.clear();
-	reloadSnapshotPending = false;
-	pendingRecompile = false;
-	return true;
-}
-
-void Engine::RequestScriptRecompile()
-{
-	recompileRequested = true;
-}
-
-void Engine::ProcessHotReloading()
-{
-	if (!projectModuleLoader)
-	{
-		return;
-	}
-
-	if (projectModuleLoader->ConsumeReloadRequest())
-	{
-		recompileRequested = true;
-	}
-
-	if (!recompileRequested || currentState != EngineState::Running || loading)
-	{
-		return;
-	}
-
-	recompileRequested = false;
-	ReloadProjectScripts();
 }
 
 static json EntityToJson(Entity &entity, const std::string &parentGUID)
@@ -1180,159 +839,9 @@ void Engine::ProcessDestroyQueue()
 	destroyQueue.clear();
 }
 
-void Engine::Reset()
-{
-	ClearInspector();
-	GizmoSystem::get().SetSelectedEntity(nullptr);
-	UIEventSystem::get().Clear();
-
-	manager->DestroyAllEntities();
-	UIEventSystem::get().Clear();
-	GizmoSystem::get().SetSelectedEntity(nullptr);
-	sf::View view;
-	view.setSize(window->getSize().x, window->getSize().y);
-	window->setView(view);
-	playing = false;
-
-	if (hasPlaySnapshot)
-	{
-		// Back to exactly what was in the editor when Play was pressed,
-		// including edits that were never saved.
-		std::vector<Entity *> restored = SpawnEntities(playSnapshot);
-		playSnapshot.clear();
-		hasPlaySnapshot = false;
-
-		for (Entity *e : restored)
-		{
-			if (!playSelectedGUID.empty() && e->GetGUID() == playSelectedGUID)
-			{
-				manager->SetSelectedEntity(e);
-				break;
-			}
-		}
-		playSelectedGUID.clear();
-		return;
-	}
-
-	// No snapshot (should not happen via Play/Stop): fall back to the file.
-	if (openProject != "")
-	{
-		if (!Load(openProject))
-		{
-			LOG_ERROR("Failed to reload project: ", openProject.c_str());
-		}
-		return;
-	}
-}
-
 void Engine::RemoveEntity(Entity *entity)
 {
 	manager->eraseEntity(entity);
-}
-
-void Engine::UpdateEditorCamera(float dt)
-{
-	sf::View view = window->getView();
-
-	// Cancel focus if user moves manually
-	if (!focusTargetName.empty())
-	{
-		bool userInput = sf::Keyboard::isKeyPressed(sf::Keyboard::Left) ||
-						 sf::Keyboard::isKeyPressed(sf::Keyboard::Right) ||
-						 sf::Keyboard::isKeyPressed(sf::Keyboard::Up) ||
-						 sf::Keyboard::isKeyPressed(sf::Keyboard::Down) ||
-						 sf::Mouse::isButtonPressed(sf::Mouse::Middle) ||
-						 DraggingEntity();
-
-		if (userInput)
-		{
-			focusTargetName = "";
-		}
-		else
-		{
-			Entity *target = nullptr;
-			for (auto &e : manager->GetEntities())
-			{
-				if (e->GetGUID() == focusTargetName)
-				{
-					target = e.get();
-					break;
-				}
-			}
-
-			if (target == nullptr)
-			{
-				focusTargetName = "";
-			}
-			else
-			{
-				// Use world position instead of local position
-				Vector2F worldPos = target->transform->GetWorldPosition();
-				sf::Vector2f targetPos(worldPos.x, worldPos.y);
-
-				sf::Vector2f currentCenter = view.getCenter();
-				sf::Vector2f diff = targetPos - currentCenter;
-				float dist = std::sqrt(diff.x * diff.x + diff.y * diff.y);
-
-				if (dist < 1.f)
-					focusTargetName = "";
-				else
-					view.setCenter(currentCenter + diff * focusSpeed * dt);
-
-				window->setView(view);
-				return;
-			}
-		}
-	}
-	float speed = 300.f * dt;
-
-	// Arrow keys always move camera in editor
-	if (sf::Keyboard::isKeyPressed(sf::Keyboard::Left))
-		view.move(-speed, 0);
-	if (sf::Keyboard::isKeyPressed(sf::Keyboard::Right))
-		view.move(speed, 0);
-	if (sf::Keyboard::isKeyPressed(sf::Keyboard::Up))
-		view.move(0, -speed);
-	if (sf::Keyboard::isKeyPressed(sf::Keyboard::Down))
-		view.move(0, speed);
-
-	// Mouse drag when not dragging an entity
-	if (sf::Mouse::isButtonPressed(sf::Mouse::Middle))
-	{
-		sf::Vector2f mousePos = (sf::Vector2f)sf::Mouse::getPosition(*window);
-		if (!editorDragging)
-		{
-			editorDragStart = mousePos;
-			editorDragging = true;
-		}
-		sf::Vector2f delta = editorDragStart - mousePos;
-		view.move(delta * 0.5f);
-		editorDragStart = mousePos;
-	}
-	else
-	{
-		editorDragging = false;
-	}
-
-	// Left mouse drag when not dragging an entity
-	if (sf::Mouse::isButtonPressed(sf::Mouse::Left) && !DraggingEntity())
-	{
-		sf::Vector2f mousePos = (sf::Vector2f)sf::Mouse::getPosition(*window);
-		if (!editorDragging)
-		{
-			editorDragStart = mousePos;
-			editorDragging = true;
-		}
-		sf::Vector2f delta = editorDragStart - mousePos;
-		view.move(delta);
-		editorDragStart = mousePos;
-	}
-	else if (!sf::Mouse::isButtonPressed(sf::Mouse::Middle))
-	{
-		editorDragging = false;
-	}
-
-	window->setView(view);
 }
 
 // A string member, or "" if it is missing or null. Any other type is
@@ -1544,21 +1053,6 @@ std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> 
 	return created;
 }
 
-void Engine::FocusOnEntity(Entity *entity)
-{
-	focusTargetName = entity->GetGUID();
-
-	LOG_INFO("Focusing on: ", focusTargetName.c_str());
-}
-
-void Engine::TriggerGameOver()
-{
-	isGameOver = true;
-	LOG_INFO("GAME OVER!");
-	// For now just stop play mode
-	SetEngineState(EngineState::Running);
-}
-
 // Build:
 void Engine::InitRuntime(const std::string &projectRoot, const std::string &startupScene)
 {
@@ -1568,32 +1062,10 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 	playing = true;
 	isRunning = true;
 
-	currentState = EngineState::PlayMode;
-	previousState = EngineState::PlayMode;
-	entitiesAwaken = false;
 	loading = false;
-	AssetManager::get().loadFont("dmPrison", "Assets/fonts/Domestic Prison.ttf");
 
-	LOG_INFO("RUNTIME 2: Creating window");
-
-	window = std::make_unique<sf::RenderWindow>(
-		sf::VideoMode(1280, 720),
-		"Game");
-
-	window->setFramerateLimit(60);
-
-	LOG_INFO("RUNTIME 3: Creating input");
-
-	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
-
-	LOG_INFO("RUNTIME 4: Creating EntityManager");
-
-	manager = std::make_unique<EntityManager>();
-	projectModuleLoader =
-		std::make_unique<ProjectModuleLoader>();
-	LOG_INFO("RUNTIME 5: Initializing SceneManager");
-
-	SceneManager::get().Init();
+	LOG_INFO("RUNTIME 2: Creating window and world");
+	InitCore("Game", 60);
 
 	LOG_INFO("RUNTIME 6: Opening project");
 
@@ -1629,7 +1101,6 @@ void Engine::InitRuntime(const std::string &projectRoot, const std::string &star
 	// playing (appMode Runtime starts with playing = true).
 	LOG_INFO("RUNTIME 10: Scene loaded and awakened");
 
-	entitiesAwaken = true;
 	ResetFixedTimestep();
 	deltaClock.restart(); // don't count load time as the first frame
 

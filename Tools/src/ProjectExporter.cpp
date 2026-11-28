@@ -3,8 +3,10 @@
 #include <fstream>
 #include <sstream>
 #include <cstdlib>
+#include <cctype>
 
 #include "Logger.h"
+#include "ExportSafety.h"
 #include "ScriptCompiler.h"
 #include "ProjectModuleLoader.h"
 #include "Engine.h"
@@ -66,6 +68,16 @@ bool ProjectExporter::Export(
         // Clean old export
         // --------------------------------------------------------
 
+        // The folder is deleted and recreated below, so make sure it is a
+        // safe place first (see ExportSafety.h).
+        std::string unsafeReason;
+        if (!ExportSafety::CheckLocation(exportRoot, std::filesystem::current_path(), absoluteProjectRoot, unsafeReason) ||
+            !ExportSafety::CanClear(exportRoot, unsafeReason))
+        {
+            LOG_ERROR("Refusing to export to ", exportRoot.string().c_str(), ": ", unsafeReason);
+            return false;
+        }
+
         std::error_code ec;
 
         if (std::filesystem::exists(exportRoot))
@@ -78,7 +90,7 @@ bool ProjectExporter::Export(
             {
                 LOG_ERROR(
                     "Failed to clean export directory: ",
-                    exportRoot.string().c_str());
+                    exportRoot.string().c_str(), " (", ec.message(), ")");
 
                 return false;
             }
@@ -86,6 +98,7 @@ bool ProjectExporter::Export(
 
         std::filesystem::create_directories(
             exportRoot);
+        ExportSafety::WriteMarker(exportRoot);
 
         // --------------------------------------------------------
         // IMPORTANT:
@@ -257,7 +270,7 @@ int main()
 
     while (engine.IsRunning())
     {
-        engine.Events();
+        engine.PollEvents();
         engine.UpdateRuntime();
         engine.RenderRuntime();
     }
@@ -287,11 +300,20 @@ bool ProjectExporter::WriteRuntimeCMake(
         return false;
     }
 
+    // CMake target names can't contain spaces ("project(Color Bullets)" makes
+    // CMake look for a language called "Bullets"), so the target gets a safe
+    // identifier and OUTPUT_NAME keeps the real executable name.
+    std::string target;
+    for (char c : settings.executableName)
+        target += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
+    if (target.empty() || std::isdigit(static_cast<unsigned char>(target[0])))
+        target = "Game_" + target;
+
     const std::string engineRoot = std::filesystem::absolute(projectRoot.parent_path().parent_path()).string();
 
     file << "cmake_minimum_required(VERSION 3.20)\n";
     file << "project("
-         << settings.executableName
+         << target
          << ")\n\n";
 
     file << "set(CMAKE_CXX_STANDARD 17)\n";
@@ -316,7 +338,7 @@ bool ProjectExporter::WriteRuntimeCMake(
     // ------------------------------------------------------------
 
     file << "add_executable("
-         << settings.executableName
+         << target
          << "\n";
 
     file << "    \"${EXPORT_ROOT}/Generated/RuntimeMain.cpp\"\n";
@@ -328,7 +350,7 @@ bool ProjectExporter::WriteRuntimeCMake(
     // ------------------------------------------------------------
 
     file << "target_include_directories("
-         << settings.executableName
+         << target
          << " PRIVATE\n";
 
     file << "    \"${ENGINE_ROOT}\"\n";
@@ -341,6 +363,9 @@ bool ProjectExporter::WriteRuntimeCMake(
     file << "    \"${ENGINE_ROOT}/Components\"\n";
     file << "    \"${ENGINE_ROOT}/UI\"\n";
     file << "    \"${ENGINE_ROOT}/Commands\"\n";
+    // Field types and the scene format (Engine.h -> SerializableScript.h).
+    file << "    \"${ENGINE_ROOT}/Serialization/include\"\n";
+    file << "    \"${ENGINE_ROOT}/HotReloading/include\"\n";
     file << "    \"${ENGINE_ROOT}/include\"\n";
     file << "    \"${ENGINE_ROOT}/imgui\"\n";
 
@@ -351,7 +376,7 @@ bool ProjectExporter::WriteRuntimeCMake(
     // ------------------------------------------------------------
 
     file << "target_link_directories("
-         << settings.executableName
+         << target
          << " PRIVATE\n";
 
     file << "    \"${ENGINE_ROOT}/build/Debug\"\n";
@@ -376,7 +401,7 @@ bool ProjectExporter::WriteRuntimeCMake(
     // ------------------------------------------------------------
 
     file << "target_link_libraries("
-         << settings.executableName
+         << target
          << " PRIVATE\n";
 
     file << "    ECSEngineCore\n";
@@ -404,8 +429,12 @@ bool ProjectExporter::WriteRuntimeCMake(
     // ------------------------------------------------------------
 
     file << "set_target_properties("
-         << settings.executableName
+         << target
          << " PROPERTIES\n";
+
+    file << "    OUTPUT_NAME \""
+         << EscapeCMake(settings.executableName)
+         << "\"\n";
 
     file << "    RUNTIME_OUTPUT_DIRECTORY_DEBUG "
             "\"${EXPORT_ROOT}\"\n";

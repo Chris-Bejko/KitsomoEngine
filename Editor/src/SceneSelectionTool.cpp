@@ -7,6 +7,7 @@
 #include "AssetManager.h"
 #include "Canvas.h"
 #include "ColliderEditTool.h"
+#include "EditorApp.h"
 #include "Engine.h"
 #include "Entity.h"
 #include "GizmoSystem.h"
@@ -43,7 +44,7 @@ SceneSelectionTool &SceneSelectionTool::get()
 void SceneSelectionTool::Reset()
 {
     if (dragging || pendingDrag)
-        Engine::get().TriggerDragging("");
+        EditorApp::get().TriggerDragging("");
     targetGUID.clear();
     wasPressed = false;
     pendingDrag = false;
@@ -147,8 +148,8 @@ void SceneSelectionTool::Update(float dt)
     if (!sf::Mouse::isButtonPressed(sf::Mouse::Left))
     {
         // As before: releasing the button ends any scene drag.
-        if (engine.DraggingEntity())
-            engine.TriggerDragging("");
+        if (EditorApp::get().DraggingEntity())
+            EditorApp::get().TriggerDragging("");
         Reset();
         return;
     }
@@ -160,7 +161,7 @@ void SceneSelectionTool::Update(float dt)
 
         // A click on an editor panel, or while something else is dragging
         // (gizmo handle, hierarchy), is not a scene click.
-        if (ImGui::GetIO().WantCaptureMouse || engine.DraggingEntity())
+        if (ImGui::GetIO().WantCaptureMouse || EditorApp::get().DraggingEntity())
             return;
 
         Entity *hit = PickEntity(mouseWorld, mouseScreen);
@@ -172,7 +173,7 @@ void SceneSelectionTool::Update(float dt)
 
         if (lastClickGUID == targetGUID && lastClickTime >= 0.f && clock - lastClickTime < kDoubleClickSeconds)
         {
-            engine.FocusOnEntity(hit);
+            EditorApp::get().FocusOnEntity(hit);
             lastClickTime = -1.f;
         }
         else
@@ -221,8 +222,8 @@ void SceneSelectionTool::Update(float dt)
         holdTime += dt;
         if (holdTime >= kDragDelay)
         {
-            engine.TriggerDragging(target->GetName());
-            engine.ClearInspector();
+            EditorApp::get().TriggerDragging(target->GetName());
+            EditorApp::get().ClearInspector();
             target->displayComponents = true;
             engine.GetManager()->SetSelectedEntity(target);
             dragging = true;

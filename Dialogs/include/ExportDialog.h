@@ -17,7 +17,9 @@ private:
 
     std::string gameName = "MyGame";
     std::string executableName = "MyGame";
-    std::string outputDirectory = "Build";
+    // Filled in on Open(): <project>/Export. (Used to be "Build", which on
+    // Windows is the engine's own build folder; exporting wiped it.)
+    std::string outputDirectory;
     std::string startupScene = "MainNew";
 
     char gameNameBuffer[256]{};

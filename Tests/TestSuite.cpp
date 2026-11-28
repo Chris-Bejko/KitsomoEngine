@@ -16,6 +16,8 @@
 #include "MathVectorField.h"
 #include "DynamicVectorField.h"
 #include "SceneFormat.h"
+#include "ExportSafety.h"
+#include <fstream>
 
 #include <cmath>
 #include <limits>
@@ -820,6 +822,69 @@ namespace
         CHECK(testName, !SceneFormat::Migrate(otherFormat, error));
     }
 
+    void ExportSafetyRefusesEngineAndProjectFolders()
+    {
+        const char* testName = "Export.RefusesEngineAndProjectFolders";
+        namespace fs = std::filesystem;
+
+        const fs::path base = fs::temp_directory_path() / "kitsomo_export_safety_test";
+        fs::remove_all(base);
+        const fs::path engine = base / "Engine";
+        const fs::path project = engine / "Projects" / "Game";
+        fs::create_directories(engine / "build" / "Debug");
+        fs::create_directories(project / "Assets");
+        std::string reason;
+
+        // The bug: "Build" resolved to the engine's build folder (Windows is case-insensitive).
+        CHECK(testName, !ExportSafety::CheckLocation(engine / "Build", engine, project, reason));
+        CHECK(testName, !ExportSafety::CheckLocation(engine / "build" / "Debug", engine, project, reason));
+        CHECK(testName, !ExportSafety::CheckLocation(engine, engine, project, reason));
+        CHECK(testName, !ExportSafety::CheckLocation(base, engine, project, reason)); // contains the engine
+        CHECK(testName, !ExportSafety::CheckLocation(project, engine, project, reason));
+        CHECK(testName, !ExportSafety::CheckLocation(project / "Assets" / "Out", engine, project, reason));
+        CHECK(testName, !ExportSafety::CheckLocation("", engine, project, reason));
+
+        CHECK(testName, ExportSafety::CheckLocation(project / "Export", engine, project, reason));
+        CHECK(testName, ExportSafety::CheckLocation(engine / "Export", engine, project, reason));
+        CHECK(testName, ExportSafety::CheckLocation(base / "Elsewhere" / "Game", engine, project, reason));
+
+        fs::remove_all(base);
+    }
+
+    void ExportSafetyOnlyClearsExportFolders()
+    {
+        const char* testName = "Export.OnlyClearsExportFolders";
+        namespace fs = std::filesystem;
+
+        const fs::path base = fs::temp_directory_path() / "kitsomo_export_clear_test";
+        fs::remove_all(base);
+        std::string reason;
+
+        CHECK(testName, ExportSafety::CanClear(base / "missing", reason));
+
+        fs::create_directories(base / "empty");
+        CHECK(testName, ExportSafety::CanClear(base / "empty", reason));
+
+        fs::create_directories(base / "someones_files");
+        std::ofstream(base / "someones_files" / "notes.txt") << "important";
+        CHECK(testName, !ExportSafety::CanClear(base / "someones_files", reason));
+
+        fs::create_directories(base / "export");
+        ExportSafety::WriteMarker(base / "export");
+        std::ofstream(base / "export" / "Game.exe") << "x";
+        CHECK(testName, ExportSafety::CanClear(base / "export", reason));
+
+        // Exports made before the marker existed.
+        fs::create_directories(base / "old_export" / "Generated");
+        std::ofstream(base / "old_export" / "Generated" / "RuntimeMain.cpp") << "int main() {}";
+        CHECK(testName, ExportSafety::CanClear(base / "old_export", reason));
+
+        std::ofstream(base / "a_file") << "x";
+        CHECK(testName, !ExportSafety::CanClear(base / "a_file", reason));
+
+        fs::remove_all(base);
+    }
+
     struct TestCase
     {
         const char* name;
@@ -853,6 +918,8 @@ namespace
         {"Fields.TypedRoundTripAndLegacyStrings", FieldsTypedRoundTripAndLegacyStrings},
         {"Fields.RejectMismatchAndKeepValue", FieldsRejectMismatchAndKeepValue},
         {"SceneFormat.MigratesOldAndRejectsNewer", SceneFormatMigratesOldAndRejectsNewer},
+        {"Export.RefusesEngineAndProjectFolders", ExportSafetyRefusesEngineAndProjectFolders},
+        {"Export.OnlyClearsExportFolders", ExportSafetyOnlyClearsExportFolders},
     };
 
     bool RunTest(const TestCase& testCase)

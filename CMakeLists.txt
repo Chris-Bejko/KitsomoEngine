@@ -205,6 +205,8 @@ if(BUILD_TESTING)
     add_engine_unit_test(Fields.TypedRoundTripAndLegacyStrings)
     add_engine_unit_test(Fields.RejectMismatchAndKeepValue)
     add_engine_unit_test(SceneFormat.MigratesOldAndRejectsNewer)
+    add_engine_unit_test(Export.RefusesEngineAndProjectFolders)
+    add_engine_unit_test(Export.OnlyClearsExportFolders)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)

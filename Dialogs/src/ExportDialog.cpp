@@ -28,6 +28,15 @@ ExportDialog::ExportDialog()
 void ExportDialog::Open()
 {
     showDialog = true;
+
+    // Default (or replace the old dangerous default) with <project>/Export,
+    // which is gitignored and owned by the exporter.
+    const std::string current = outputDirectoryBuffer;
+    if ((current.empty() || current == "Build" || current == "build") && SceneManager::get().HasProjectRoot())
+    {
+        outputDirectory = (SceneManager::get().GetProjectRootPath() / "Export").string();
+        std::strncpy(outputDirectoryBuffer, outputDirectory.c_str(), sizeof(outputDirectoryBuffer) - 1);
+    }
 }
 
 void ExportDialog::Close()

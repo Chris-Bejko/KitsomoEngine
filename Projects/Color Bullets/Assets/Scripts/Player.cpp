@@ -56,6 +56,7 @@ void Player::updateEngine(float dt)
 
 void Player::update(float dt)
 {
+	//Test change
 	lastColor.SetColor(lastColorString);
 	camera->Follow(sf::Vector2f(entity->transform->position.x, entity->transform->position.y));
 	SetSpawnPointPosition();

@@ -29,10 +29,12 @@
 #include "ComponentRefField.h"
 #include "ComponentRegistry.h"
 #include "EntityRefField.h"
+#include "EditorApp.h"
 #include "Engine.h"
 #include "Entity.h"
 #include "FieldJson.h"
 #include "Logger.h"
+#include "ProjectExporter.h"
 #include "ReferenceLookup.h"
 #include "SceneFormat.h"
 #include "SceneManager.h"
@@ -466,7 +468,7 @@ namespace
         for (int cycle = 1; cycle <= 2; ++cycle)
         {
             std::cout << "[check]   play cycle " << cycle << std::endl;
-            engine.SetEngineState(EngineState::PlayMode); // snapshot + Awake
+            EditorApp::get().Play(); // snapshot + Awake
             CheckLivePointers(result, "play cycle " + std::to_string(cycle) + " after Awake");
             std::cout << "[check]     pointers checked (" << result.failures.size() << " failures so far)" << std::endl;
             for (const auto &f : result.failures) std::cout << "[check]       " << f << std::endl;
@@ -499,7 +501,7 @@ namespace
                 runFrames(60);
             }
 
-            engine.SetEngineState(EngineState::Running); // Stop: restore the snapshot
+            EditorApp::get().Stop(); // restore the snapshot
         }
         CollectLog(result, "play");
         std::cout << "[check] stopped." << std::endl;
@@ -587,9 +589,16 @@ namespace
 
 int main(int argc, char *argv[])
 {
-    if (argc != 2)
+    // Optional: --export <dir> also runs the real exporter (copy, generate,
+    // configure, build) into <dir> and checks the game executable appears.
+    std::string exportDir;
+    if (argc == 4 && std::string(argv[2]) == "--export")
     {
-        std::cerr << "usage: ECSEngineProjectCheck <projectRoot>   (run from the engine root)\n";
+        exportDir = argv[3];
+    }
+    else if (argc != 2)
+    {
+        std::cerr << "usage: ECSEngineProjectCheck <projectRoot> [--export <dir>]   (run from the engine root)\n";
         return 2;
     }
 
@@ -638,6 +647,23 @@ int main(int argc, char *argv[])
             results.push_back(CheckPrefab(prefab, outDir));
 
         ClearScene();
+
+        if (!exportDir.empty())
+        {
+            FileResult exported;
+            exported.label = "export " + exportDir;
+            ProjectExporter::Settings settings;
+            settings.gameName = "Check Game";
+            settings.executableName = "Check Game"; // contains a space on purpose
+            settings.outputDirectory = fs::absolute(exportDir);
+            g_log.Clear();
+            if (!ProjectExporter::Export(projectRoot, settings))
+                exported.failures.push_back("ProjectExporter::Export failed");
+            CollectLog(exported, "export");
+            if (!fs::exists(fs::absolute(exportDir) / "Check Game.exe"))
+                exported.failures.push_back("no 'Check Game.exe' in the export folder");
+            results.push_back(exported);
+        }
     }
 
     Logger::get().SetCallback(nullptr);
