@@ -60,6 +60,8 @@ void Engine::InitCore(const std::string &windowTitle, unsigned frameLimit, bool 
 	window = std::make_unique<sf::RenderWindow>(sf::VideoMode(SCREEN_WIDTH, SCREEN_HEIGHT), windowTitle,
 												visible ? sf::Style::Default : sf::Style::None);
 	window->setVisible(visible);
+	this->frameLimit = frameLimit;
+	vsync = false;
 	window->setFramerateLimit(frameLimit);
 
 	SystemsManager::get().AddSystem(std::make_unique<InputSystem>());
@@ -225,6 +227,16 @@ void Engine::QueueDestroyChildren(Entity *e)
 bool Engine::IsRunning()
 {
 	return isRunning;
+}
+
+void Engine::SetVSync(bool enabled)
+{
+	vsync = enabled;
+	if (!window)
+		return;
+	// SFML: use one or the other, never both.
+	window->setVerticalSyncEnabled(enabled);
+	window->setFramerateLimit(enabled ? 0 : frameLimit);
 }
 
 sf::RenderWindow &Engine::GetWindow()

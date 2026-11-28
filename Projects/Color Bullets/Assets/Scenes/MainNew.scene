@@ -29,8 +29,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 531.12036,
-            "position.y": 310.58795,
+            "position.x": 576.9537,
+            "position.y": 341.00464,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -76,8 +76,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 531.12036,
-            "position.y": 310.58795,
+            "position.x": 576.9537,
+            "position.y": 341.00464,
             "rotation": -0.238716,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -129,8 +129,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 531.6876,
-            "position.y": 225.49538,
+            "position.x": 577.57654,
+            "position.y": 247.5787,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -176,8 +176,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 531.6876,
-            "position.y": 225.49538,
+            "position.x": 577.57654,
+            "position.y": 247.5787,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -229,8 +229,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 272.97034,
-            "position.y": 117.572845,
+            "position.x": 293.52243,
+            "position.y": 129.08705,
             "rotation": 0.0,
             "scale.x": 109.417206,
             "scale.y": 59.417206
@@ -276,8 +276,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 573.6666,
-            "position.y": 49.010757,
+            "position.x": 623.6666,
+            "position.y": 53.81054,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -353,8 +353,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 531.12036,
-            "position.y": 161.34282,
+            "position.x": 576.9537,
+            "position.y": 177.14355,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -400,8 +400,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 531.12036,
-            "position.y": 161.34282,
+            "position.x": 576.9537,
+            "position.y": 177.14355,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -453,8 +453,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 573.6666,
-            "position.y": 49.61766,
+            "position.x": 623.6667,
+            "position.y": 54.47686,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -896,8 +896,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 37.58316,
-            "position.y": 139.79558,
+            "position.x": 35.08318,
+            "position.y": 153.48611,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0
@@ -993,8 +993,8 @@
       "components": [
         {
           "fields": {
-            "position.x": 877.73096,
-            "position.y": 469.75916,
+            "position.x": 957.50867,
+            "position.y": 515.76385,
             "rotation": 0.0,
             "scale.x": 1.0,
             "scale.y": 1.0

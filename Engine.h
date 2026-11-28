@@ -100,6 +100,13 @@ public:
     // ---- Window / view ----------------------------------------------------------------
 
     sf::RenderWindow &GetWindow();
+
+    // Present frames in step with the monitor's refresh: even frame times
+    // (smooth movement) and no tearing. Off: the frame limit from InitCore
+    // paces frames instead (Windows' sleep makes that uneven by a few ms).
+    // (A GPU driver set to force vsync off makes "on" run uncapped.)
+    void SetVSync(bool enabled);
+    bool IsVSync() const { return vsync; }
     void SetView(sf::View &view);
     sf::FloatRect GetView();
 
@@ -168,6 +175,8 @@ private:
     bool isRunning = false;
     bool isShutDown = false;
     std::unique_ptr<sf::RenderWindow> window;
+    unsigned frameLimit = 0;
+    bool vsync = false;
     sf::Clock deltaClock;
     float dt = 1.f;
     std::vector<std::string> destroyQueue;

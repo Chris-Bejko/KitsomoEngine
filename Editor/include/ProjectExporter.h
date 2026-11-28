@@ -67,6 +67,11 @@ private:
         const std::filesystem::path& exportRoot,
         const Settings& settings);
 
+    // After a successful build: delete what only the build needed
+    // (Build/, Generated/, CMakeLists.txt), so the folder is just the game.
+    static void RemoveBuildFiles(
+        const std::filesystem::path& exportRoot);
+
     static bool CopyFileIfExists(
         const std::filesystem::path& source,
         const std::filesystem::path& destination);

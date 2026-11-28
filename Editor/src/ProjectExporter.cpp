@@ -199,8 +199,21 @@ bool ProjectExporter::Export(
 
         if (!BuildExport(exportRoot, settings))
         {
+            // Build files are kept on failure, for diagnosing it.
             return false;
         }
+
+        if (!IsDebug(settings))
+        {
+            for (const char *dll : {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"})
+            {
+                if (!std::filesystem::exists(exportRoot / dll))
+                    LOG_WARNING("Export has no ", dll,
+                                ": players without the Visual C++ Redistributable won't be able to start the game.");
+            }
+        }
+
+        RemoveBuildFiles(exportRoot);
 
         LOG_INFO("============================================");
 
@@ -458,7 +471,44 @@ bool ProjectExporter::WriteRuntimeCMake(
 
     file << ")\n";
 
+    // ------------------------------------------------------------
+    // Visual C++ runtime (Release only)
+    //
+    // The game, the engine DLL, the scripts and SFML all need
+    // MSVCP140.dll / VCRUNTIME140.dll. Many PCs have them, a fresh Windows
+    // install does not, so ship them next to the exe ("app-local"; allowed
+    // by the VC++ redistributable licence). CMake finds them in the Visual
+    // Studio install. The debug runtime may not be redistributed, and a
+    // Debug export only makes sense on a machine with Visual Studio.
+    // ------------------------------------------------------------
+
+    if (!IsDebug(settings))
+    {
+        file << "\nset(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)\n";
+        file << "include(InstallRequiredSystemLibraries)\n";
+        file << "if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)\n";
+        file << "    add_custom_command(TARGET " << target << " POST_BUILD\n";
+        file << "        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} \"${EXPORT_ROOT}\"\n";
+        file << "    )\n";
+        file << "else()\n";
+        file << "    message(WARNING \"Visual C++ runtime DLLs not found; the game will need the VC++ Redistributable installed.\")\n";
+        file << "endif()\n";
+    }
+
     return true;
+}
+
+void ProjectExporter::RemoveBuildFiles(const std::filesystem::path &exportRoot)
+{
+    // The marker file (ExportSafety) stays: it is what allows the next export
+    // to replace this folder.
+    for (const char *name : {"Build", "Generated", "CMakeLists.txt"})
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(exportRoot / name, ec);
+        if (ec)
+            LOG_WARNING("Could not remove build files '", name, "' from the export: ", ec.message());
+    }
 }
 
 bool ProjectExporter::BuildForConfiguration(const std::filesystem::path &projectRoot, const Settings &settings)

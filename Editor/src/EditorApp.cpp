@@ -36,7 +36,10 @@ EditorApp &EditorApp::get()
 void EditorApp::Init()
 {
     Engine &engine = Engine::get();
+    // 1000 is only the fallback when vsync is off; vsync paces the editor
+    // (it used to run at up to 1000 FPS, with uneven frame times).
     engine.InitCore("Kitsomo Editor", 1000);
+    engine.SetVSync(true);
 
     if (!ImGui::SFML::Init(engine.GetWindow()))
     {

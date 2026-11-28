@@ -44,6 +44,8 @@ void RuntimeApp::ApplyCommandLine(Config &config, int argc, char **argv)
             config.maxFrames = std::atoi(argv[++i]);
         else if (arg == "--hidden")
             config.visible = false;
+        else if (arg == "--no-vsync")
+            config.vsync = false;
     }
 }
 
@@ -91,6 +93,9 @@ bool RuntimeApp::Init(const Config &config)
     engine.playing = true;
 
     engine.InitCore(config.windowTitle, config.frameLimit, config.visible);
+    // A hidden window has no display to sync to.
+    if (config.visible && config.vsync)
+        engine.SetVSync(true);
 
     if (!engine.OpenProject(config.projectRoot))
     {

@@ -25,6 +25,9 @@ public:
         // a terminal in another folder, ...).
         bool useExecutableFolder = true;
 
+        // Sync to the monitor (smooth, no tearing); frameLimit is used when
+        // vsync is off or the window is hidden. --no-vsync turns it off.
+        bool vsync = true;
         unsigned frameLimit = 60;
         bool visible = true;
 
@@ -36,6 +39,7 @@ public:
     // Reads the game's command-line options into `config`:
     //   --frames N   quit after N frames
     //   --hidden     no visible window
+    //   --no-vsync   pace frames with the frame limit instead of vsync
     static void ApplyCommandLine(Config &config, int argc, char **argv);
 
     // The whole program: Init, the frame loop, Shutdown.
