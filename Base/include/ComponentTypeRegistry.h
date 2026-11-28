@@ -38,6 +38,17 @@ public:
         return it->second;
     }
 
+    // Runtime type (e.g. typeid(*component)) -> ID.
+    ComponentID GetIDByType(const std::type_index& type) const;
+
+    // ID -> registered name ("" if unknown).
+    const std::string& GetName(ComponentID id) const;
+
+    // The name a component type is serialized under: its registered name, or
+    // the compiler's type name minus "class "/"struct " if unregistered.
+    // Use this instead of typeid(...).name(), which is compiler-specific.
+    std::string GetTypeName(const std::type_info& type) const;
+
 
     // ------------------------------------------------------------
     // Register C++ type
@@ -117,6 +128,8 @@ private:
 
     std::vector<std::type_index> projectTypes;
 
+    std::vector<std::string> idToName;
+
     ComponentID nextID = 0;
 };
 
@@ -150,4 +163,11 @@ namespace                                                             \
 {                                                                     \
     inline const ComponentID TYPE##_component_registered =            \
         ComponentTypeRegistry::get().RegisterType<TYPE>(#TYPE);       \
+}
+
+
+// Serialized name of a component type, e.g. ComponentTypeName(typeid(*comp)).
+inline std::string ComponentTypeName(const std::type_info& type)
+{
+    return ComponentTypeRegistry::get().GetTypeName(type);
 }

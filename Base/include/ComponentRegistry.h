@@ -118,14 +118,14 @@ public:
                 }
                 else
                 {
-                    component = &entity->AddComponent<T>(FromGUID(guid));
+                    component = entity->AddComponent<T>(FromGUID(guid));
                 }
             }
             else
             {
                 if (!entity->HasComponent<T>())
                 {
-                    component = &entity->AddComponent<T>(FromGUID(guid));
+                    component = entity->AddComponent<T>(FromGUID(guid));
                 }
                 else
                 {

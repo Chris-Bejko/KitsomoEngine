@@ -1,4 +1,5 @@
 #include "InspectorDialog.h"
+#include "ComponentTypeRegistry.h"
 #include "Entity.h"
 #include "Engine.h"
 #include "imgui.h"
@@ -131,8 +132,7 @@ void InspectorDialog::Draw()
 			if (!script)
 				continue;
 
-			std::string str(typeid(*e).name());
-			str = std::regex_replace(str, std::regex("class "), "");
+			std::string str = ComponentTypeName(typeid(*e));
 			auto &fields = script->GetSerializedFields();
 
 			if (str == "Transform")

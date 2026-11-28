@@ -1,4 +1,5 @@
 #pragma once
+#include "ComponentTypeRegistry.h"
 #include "SerializedField.h"
 #include <regex>
 #include <sstream>
@@ -49,9 +50,7 @@ void ComponentVectorField<T>::Draw(const FieldDrawContext &context)
 
         if (component && component->entity)
         {
-            std::string componentName = typeid(*component).name();
-
-            componentName = std::regex_replace(componentName, std::regex("class "), "");
+            std::string componentName = ComponentTypeName(typeid(*component));
 
             displayText = componentName + " (" + component->entity->GetName() + ")";
         }
@@ -68,9 +67,7 @@ void ComponentVectorField<T>::Draw(const FieldDrawContext &context)
                 {
                     for (auto &comp : dropped->GetComponents())
                     {
-                        std::string componentType = typeid(*comp).name();
-
-                        componentType = std::regex_replace(componentType, std::regex("class "), "");
+                        std::string componentType = ComponentTypeName(typeid(*comp));
 
                         if (componentType == "Transform" || componentType == "EditorSprite")
                             continue;

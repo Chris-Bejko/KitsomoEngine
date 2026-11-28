@@ -1,4 +1,5 @@
 #include "ComponentRefField.h"
+#include "ComponentTypeRegistry.h"
 #include "Engine.h"
 
 std::string ComponentRefField::Serialize()
@@ -88,9 +89,7 @@ void ComponentRefField::Draw(const FieldDrawContext &context)
 
     if (resolved && resolved->entity)
     {
-        std::string compName = typeid(*resolved).name();
-
-        compName = std::regex_replace(compName, std::regex("class "), "");
+        std::string compName = ComponentTypeName(typeid(*resolved));
 
         displayText = compName + " (" + resolved->entity->GetName() + ")";
     }
@@ -123,8 +122,7 @@ void ComponentRefField::Draw(const FieldDrawContext &context)
                     {
                         if (!component)
                             continue;
-                        std::string componentTypeName = typeid(*component).name();
-                        componentTypeName = std::regex_replace(componentTypeName, std::regex("class "), "");
+                        std::string componentTypeName = ComponentTypeName(typeid(*component));
 
                         if (componentTypeName == "Transform" || componentTypeName == "EditorSprite")
                             continue;

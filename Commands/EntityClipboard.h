@@ -8,6 +8,7 @@ class SerializedComponent;
 struct SerializedEntityClipboard
 {
 	std::string name;
+	std::string guid; // source entity, so Paste can rewrite self-references
 	std::vector<SerializedComponent> components;
 };
 

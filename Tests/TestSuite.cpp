@@ -9,6 +9,7 @@
 #include "SerializedEntity.h"
 #include "SystemManager.h"
 #include "Vector2.h"
+#include "GUIDRemap.h"
 
 #include <cmath>
 #include <cstring>
@@ -19,9 +20,12 @@
 #include <typeindex>
 #include <unordered_set>
 
+struct UnitTestUnregisteredType {};
+
 namespace
 {
     class TestComponentA {};
+    class TestComponentC {};
     class TestComponentB {};
 
     struct ScoreEvent
@@ -485,6 +489,93 @@ namespace
         CHECK(testName, prefab.IsLoaded());
     }
 
+    void TypeNameUsesRegisteredNameOrStripsPrefix()
+    {
+        const char* testName = "Registry.TypeNameUsesRegisteredNameOrStripsPrefix";
+        auto& registry = ComponentTypeRegistry::get();
+
+        const ComponentID id = registry.GetOrCreateID("UnitTestNamedComponent");
+        registry.AssociateType<TestComponentA>(id);
+
+        CHECK(testName, registry.GetTypeName(typeid(TestComponentA)) == "UnitTestNamedComponent");
+        CHECK(testName, registry.GetName(id) == "UnitTestNamedComponent");
+        CHECK(testName, registry.GetName(INVALID_COMPONENT_ID).empty());
+#ifdef _MSC_VER
+        CHECK(testName, registry.GetTypeName(typeid(UnitTestUnregisteredType)) == "UnitTestUnregisteredType");
+#endif
+
+        registry.UnregisterProjectTypes({std::type_index(typeid(TestComponentA))});
+    }
+
+    void ProjectTypesAreDroppedButIdsAreKept()
+    {
+        const char* testName = "Registry.ProjectTypesAreDroppedButIdsAreKept";
+        auto& registry = ComponentTypeRegistry::get();
+
+        const ComponentID id = registry.GetOrCreateID("UnitTestProjectComponent");
+        registry.AssociateProjectType<TestComponentC>(id);
+        CHECK(testName, registry.GetID<TestComponentC>() == id);
+
+        registry.UnregisterAllProjectTypes();
+        CHECK(testName, registry.GetID<TestComponentC>() == INVALID_COMPONENT_ID);
+        // Same name maps to the same ID after a reload.
+        CHECK(testName, registry.GetOrCreateID("UnitTestProjectComponent") == id);
+    }
+
+    std::vector<SerializedEntity> MakePrefabData()
+    {
+        // root (with a ref to its own child's component and to a scene entity) + child
+        SerializedEntity root("Root", "root-guid");
+        SerializedComponent rootComp("Spawner", "root-comp-guid");
+        rootComp.AddSerializedField("childSprite", "child-guid|child-comp-guid");
+        rootComp.AddSerializedField("target", "scene-entity-guid");
+        rootComp.AddSerializedField("speed", "5");
+        root.AddComponent(rootComp);
+
+        SerializedEntity child("Child", "child-guid");
+        child.SetParentGUID("root-guid");
+        child.AddComponent(SerializedComponent("Sprite", "child-comp-guid"));
+
+        return {root, child};
+    }
+
+    void PrefabInstancesGetUniqueGuids()
+    {
+        const char* testName = "Prefab.InstancesGetUniqueGuidsAndInternalRefs";
+
+        int counter = 0;
+        auto generate = [&counter] { return "new-" + std::to_string(++counter); };
+
+        auto first = MakePrefabData();
+        auto second = MakePrefabData();
+        RemapGUIDs(first, generate);
+        RemapGUIDs(second, generate);
+
+        // Every GUID is fresh, and the two instances share none.
+        std::unordered_set<std::string> seen;
+        for (auto* instance : {&first, &second})
+        {
+            for (auto& entity : *instance)
+            {
+                CHECK(testName, entity.GetGUID().rfind("new-", 0) == 0);
+                CHECK(testName, seen.insert(entity.GetGUID()).second);
+                for (auto& component : entity.GetComponents())
+                    CHECK(testName, seen.insert(component.GetGUID()).second);
+            }
+        }
+
+        // Hierarchy and references inside the instance follow the new GUIDs.
+        const auto& root = first[0];
+        const auto& child = first[1];
+        CHECK(testName, child.GetParentGUID() == root.GetGUID());
+        const auto& fields = root.GetComponents()[0].GetFields();
+        CHECK(testName, fields.at("childSprite") == child.GetGUID() + "|" + child.GetComponents()[0].GetGUID());
+
+        // References outside the instance and plain values are untouched.
+        CHECK(testName, fields.at("target") == "scene-entity-guid");
+        CHECK(testName, fields.at("speed") == "5");
+    }
+
     struct TestCase
     {
         const char* name;
@@ -508,6 +599,9 @@ namespace
         {"Clipboard.CopiesAndClearsSerializedEntities", ClipboardCopiesAndClearsSerializedEntities},
         {"Systems.UpdatesRegisteredSystems", SystemsUpdateRegisteredSystems},
         {"Assets.MaintainsReferenceLifecycleAndPaths", AssetsMaintainReferenceLifecycleAndPaths},
+        {"Registry.TypeNameUsesRegisteredNameOrStripsPrefix", TypeNameUsesRegisteredNameOrStripsPrefix},
+        {"Registry.ProjectTypesAreDroppedButIdsAreKept", ProjectTypesAreDroppedButIdsAreKept},
+        {"Prefab.InstancesGetUniqueGuidsAndInternalRefs", PrefabInstancesGetUniqueGuids},
     };
 
     bool RunTest(const TestCase& testCase)

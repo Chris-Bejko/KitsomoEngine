@@ -1,4 +1,5 @@
 #include "Entity.h"
+#include "ComponentTypeRegistry.h"
 #include <vector>
 #include "Transform.h"
 #include "Sprite.h"
@@ -19,10 +20,11 @@
 #include "ComponentRegistry.h"
 // #include "Components/BoxCollider.h"
 #include <typeinfo>
+#include <typeindex>
 
 Entity::Entity(std::string name, std::string guid)
 {
-	this->transform = &this->AddComponent<Transform>(0, 0);
+	this->transform = this->AddComponent<Transform>(0, 0);
 	this->AddComponent<EditorSprite>();
 	if (guid.empty())
 	{
@@ -36,6 +38,17 @@ Entity::Entity(std::string name, std::string guid)
 	displayComponents = false;
 	SaveAvailableComponents();
 	this->entityName = name;
+}
+
+void Entity::MissingComponent(const std::string &typeName) const
+{
+	LOG_ERROR("GetComponent<", typeName, ">() on entity '", entityName, "' (", m_guid,
+			  "): the entity has no such component. Check HasComponent<T>() or use TryGetComponent<T>().");
+#ifdef _WIN32
+	if (IsDebuggerPresent())
+		__debugbreak();
+#endif
+	std::abort();
 }
 
 void Entity::NotifyDestroy()
@@ -101,13 +114,15 @@ std::vector<SerializedComponent> Entity::GetSerializedComponents()
 		if (!component)
 			continue;
 
-		const auto &fields = component->GetSerializedFields();
+		// Serialize every component the loader can recreate, including ones
+		// with no fields (previously dropped on save). Editor-only types such
+		// as EditorSprite are not registered and are skipped.
+		std::string componentName = ComponentTypeName(typeid(*component));
 
-		if (fields.empty())
+		if (ComponentRegistry::get().GetAll().count(componentName) == 0)
 			continue;
 
-		std::string componentName = typeid(*component).name();
-		componentName = std::regex_replace(componentName, std::regex("class "), "");
+		const auto &fields = component->GetSerializedFields();
 
 		SerializedComponent serialized(componentName, component->GetGUID());
 
@@ -202,78 +217,46 @@ void Entity::UpdateEngine(float dt)
 	}
 }
 
+template <typename Fn>
+static void ForEachComponent(std::vector<std::unique_ptr<Component>> &components, Fn &&fn)
+{
+	// Index loop: a callback may add components (they go to to_Add, so the
+	// vector itself is not resized here, but stay defensive).
+	for (size_t i = 0; i < components.size(); ++i)
+	{
+		if (components[i])
+			fn(*components[i]);
+	}
+}
+
 void Entity::OnCollisionEnter(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnCollisionEnter(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnCollisionEnter(other); });
 }
 
 void Entity::OnTriggerEnter(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnTriggerEnter(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnTriggerEnter(other); });
 }
 
 void Entity::OnTriggerStay(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnTriggerStay(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnTriggerStay(other); });
 }
 
 void Entity::OnTriggerExit(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnTriggerExit(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnTriggerExit(other); });
 }
 
 void Entity::OnCollisionExit(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnCollisionExit(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnCollisionExit(other); });
 }
 
 std::string Entity::GetName()
@@ -281,7 +264,6 @@ std::string Entity::GetName()
 	if (entityName.empty())
 		return "##";
 	return entityName;
-	return std::string();
 }
 
 void Entity::SetName(std::string name)
@@ -298,23 +280,48 @@ void Entity::SaveAvailableComponents()
 }
 void Entity::RemoveComponent(Component *comp)
 {
-	for (size_t i = 0; i < componentsList.size(); i++)
+	if (!comp)
+		return;
+
+	if (comp == static_cast<Component *>(transform))
 	{
-		if (componentsList[i] == comp)
-		{
-			componentsList[i] = nullptr;
-			componentsBitset[i] = false;
-			break;
-		}
+		LOG_WARNING("Cannot remove the Transform from entity '", entityName, "'");
+		return;
 	}
 
-	components.erase(
-		std::remove_if(components.begin(), components.end(),
-					   [comp](const std::unique_ptr<Component> &c)
-					   {
-						   return c.get() == comp;
-					   }),
-		components.end());
+	auto owns = [comp](const std::unique_ptr<Component> &c) { return c.get() == comp; };
+	const bool inComponents = std::any_of(components.begin(), components.end(), owns);
+	const bool inToAdd = std::any_of(to_Add.begin(), to_Add.end(), owns);
+	if (!inComponents && !inToAdd)
+		return;
+
+	comp->OnDestroy();
+
+	// The collision system keys active pairs by Collider*; drop them before
+	// the collider is freed.
+	if (dynamic_cast<Collider *>(comp) && Engine::get().GetManager())
+		Engine::get().GetManager()->RemoveCollisionPairsForEntity(this);
+
+	const std::type_index type(typeid(*comp));
+	const ComponentID id = ComponentTypeRegistry::get().GetIDByType(type);
+	const bool occupiesSlot = id != INVALID_COMPONENT_ID && id < maxComponents && componentsList[id] == comp;
+
+	components.erase(std::remove_if(components.begin(), components.end(), owns), components.end());
+	to_Add.erase(std::remove_if(to_Add.begin(), to_Add.end(), owns), to_Add.end());
+
+	if (occupiesSlot)
+	{
+		// For multi-instance types, keep HasComponent/GetComponent pointing at a
+		// remaining instance instead of reporting "none".
+		Component *replacement = nullptr;
+		for (const auto *list : {&components, &to_Add})
+			for (auto &c : *list)
+				if (!replacement && c && std::type_index(typeid(*c)) == type)
+					replacement = c.get();
+
+		componentsList[id] = replacement;
+		componentsBitset[id] = replacement != nullptr;
+	}
 }
 
 // Component factory - create and add component by name

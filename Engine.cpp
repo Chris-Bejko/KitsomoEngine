@@ -24,8 +24,13 @@
 #include "StatusManager.h"
 #include "Sprite.h"
 #include "EventSystem.h"
+#include "GUIDRemap.h"
+#include <unordered_map>
 
 using json = nlohmann::json;
+
+// One entity as scene/prefab JSON (shared by Save and SavePrefab).
+static json EntityToJson(Entity &entity, const std::string &parentGUID);
 
 Engine::Engine()
 {
@@ -437,34 +442,8 @@ void Engine::Save(const std::string &filename)
 
 	for (auto &e : manager->GetEntities())
 	{
-		json entityJson;
-
-		entityJson["name"] = e->GetName();
-		entityJson["guid"] = e->GetGUID();
-		entityJson["parent"] = e->HasParent() ? e->GetParent()->GetGUID() : "";
-
-		json componentsJson = json::array();
-
-		for (auto &comp : e->GetSerializedComponents())
-		{
-			json compJson;
-
-			compJson["type"] = comp.GetType();
-			compJson["guid"] = comp.GetGUID();
-
-			json fieldsJson;
-
-			for (const auto &field : comp.GetFields())
-			{
-				fieldsJson[field.first] = field.second;
-			}
-
-			compJson["fields"] = fieldsJson;
-			componentsJson.push_back(compJson);
-		}
-
-		entityJson["components"] = componentsJson;
-		root.push_back(entityJson);
+		if (e)
+			root.push_back(EntityToJson(*e, e->HasParent() ? e->GetParent()->GetGUID() : ""));
 	}
 
 	std::ofstream file(path);
@@ -565,9 +544,8 @@ bool Engine::LoadPrefab(std::string prefabName)
 		return false;
 	}
 
-	// Rename to avoid conflicts
-	for (auto &e : entities)
-		e.SetName(manager->GetUniqueName(e.GetName()));
+	// Fresh GUIDs per instance (addEntity already makes names unique).
+	RemapGUIDs(entities);
 
 	SpawnEntities(entities);
 	return true;
@@ -630,49 +608,39 @@ Entity *Engine::SpawnPrefab(const std::string &prefabName, Vector2F position)
 		return nullptr;
 	}
 
-	auto &e = entities[0];
+	// Every instance needs its own entity/component GUIDs; references between
+	// the prefab's own entities are rewritten to match.
+	RemapGUIDs(entities);
 
-	e.SetName(manager->GetUniqueName(e.GetName()));
+	std::vector<Entity *> created = SpawnEntities(entities);
 
-	Entity *ent = new Entity(e.GetName(), e.GetGUID());
-
-	for (const auto &c : e.GetComponents())
+	// The root is the entity whose parent is not part of the prefab.
+	Entity *root = nullptr;
+	for (Entity *ent : created)
 	{
-		LOG_DEBUG("Spawning component: ", c.GetType().c_str());
-
-		auto it = componentRegistry.find(c.GetType());
-
-		if (it != componentRegistry.end())
+		if (!ent->HasParent() || std::find(created.begin(), created.end(), ent->GetParent()) == created.end())
 		{
-			it->second(ent, c);
-		}
-		else
-		{
-			LOG_WARNING("Unknown component: ", c.GetType().c_str());
+			root = ent;
+			break;
 		}
 	}
 
-	manager->addEntity(ent);
-
-	manager->ValidateAdded();
-	ent->ValidateAddedComponents();
-
-	for (auto &component : ent->GetComponents())
+	if (!root)
 	{
-		if (auto *script = dynamic_cast<SerializableScript *>(component.get()))
-		{
-			script->ResolvePointers();
-		}
+		LOG_WARNING("Prefab has no root entity: ", path.string().c_str());
+		return nullptr;
 	}
 
-	ent->GetComponent<Transform>().position = position;
+	root->transform->position = position;
 
-	ent->Awake();
+	for (Entity *ent : created)
+		ent->Awake();
 
-	LOG_INFO("Spawned prefab with name '", ent->GetName().c_str(), "' at ", position.x, ", ", position.y);
+	LOG_INFO("Spawned prefab with name '", root->GetName().c_str(), "' at ", position.x, ", ", position.y);
 
-	return ent;
+	return root;
 }
+
 void Engine::RegisterComponents()
 {
 	componentRegistry.clear();
@@ -972,55 +940,59 @@ void Engine::ProcessHotReloading()
 	ReloadProjectScripts();
 }
 
-void Engine::SavePrefab(Entity *entity)
+static json EntityToJson(Entity &entity, const std::string &parentGUID)
 {
-	if (!SceneManager::get().HasProjectRoot())
-	{
-		LOG_WARNING("Cannot save prefab without a loaded project");
-		return;
-	}
-
-	std::filesystem::create_directories(
-		SceneManager::get().GetPrefabDirectory());
-
-	json root = json::array();
-
 	json entityJson;
-	entityJson["name"] = entity->GetName();
-	entityJson["guid"] = entity->GetGUID();
-	entityJson["parent"] = "";
+
+	entityJson["name"] = entity.GetName();
+	entityJson["guid"] = entity.GetGUID();
+	entityJson["parent"] = parentGUID;
 
 	json componentsJson = json::array();
 
-	for (auto &component : entity->GetComponents())
+	for (auto &comp : entity.GetSerializedComponents())
 	{
-		if (!component)
-			continue;
-
 		json compJson;
 
-		std::string componentName = typeid(*component).name();
-		componentName = std::regex_replace(componentName, std::regex("class "), "");
+		compJson["type"] = comp.GetType();
+		compJson["guid"] = comp.GetGUID();
 
-		compJson["type"] = componentName;
-		compJson["guid"] = component->GetGUID();
+		json fieldsJson = json::object();
 
-		json fieldsJson;
-
-		for (auto &field : component->GetSerializedFields())
-		{
-			if (!field)
-				continue;
-
-			fieldsJson[field->GetName()] = field->Serialize();
-		}
+		for (const auto &field : comp.GetFields())
+			fieldsJson[field.first] = field.second;
 
 		compJson["fields"] = fieldsJson;
 		componentsJson.push_back(compJson);
 	}
 
 	entityJson["components"] = componentsJson;
-	root.push_back(entityJson);
+	return entityJson;
+}
+
+void Engine::SavePrefab(Entity *entity)
+{
+	if (!entity)
+		return;
+
+	if (!SceneManager::get().HasProjectRoot())
+	{
+		LOG_WARNING("Cannot save prefab without a loaded project");
+		return;
+	}
+
+	// Root first (with no parent, so it can be spawned anywhere), then every
+	// descendant. Previously only the root was saved and children were lost.
+	json root = json::array();
+
+	std::function<void(Entity &, const std::string &)> write = [&](Entity &e, const std::string &parentGUID)
+	{
+		root.push_back(EntityToJson(e, parentGUID));
+		for (Entity *child : e.GetChildren())
+			if (child && !child->IsPendingDestroy())
+				write(*child, e.GetGUID());
+	};
+	write(*entity, "");
 
 	std::filesystem::path path = SceneManager::get().GetPrefabDirectory() / (entity->GetName() + ".prefab");
 
@@ -1299,13 +1271,17 @@ std::vector<SerializedEntity> Engine::ParseFile(const std::string &fileName)
 	return entities;
 }
 
-void Engine::SpawnEntities(const std::vector<SerializedEntity> &entities)
+std::vector<Entity *> Engine::SpawnEntities(const std::vector<SerializedEntity> &entities)
 {
+	std::vector<Entity *> created;
+	created.reserve(entities.size());
+
+	std::unordered_map<std::string, Entity *> byGUID;
+
 	// PASS 1: Create every entity and component.
 	for (const auto &e : entities)
 	{
-		Entity *ent =
-			new Entity(e.GetName(), e.GetGUID());
+		Entity *ent = new Entity(e.GetName(), e.GetGUID());
 
 		for (const auto &c : e.GetComponents())
 		{
@@ -1324,57 +1300,59 @@ void Engine::SpawnEntities(const std::vector<SerializedEntity> &entities)
 		}
 
 		manager->addEntity(ent);
+		created.push_back(ent);
+		byGUID[ent->GetGUID()] = ent;
 	}
 
-	// PASS 2: Move deferred components into their
-	// actual component lists.
+	// PASS 2: Move deferred components into their actual component lists.
 	manager->ValidateAdded();
-	for (auto &ent : manager->GetEntities())
-	{
+	for (Entity *ent : created)
 		ent->ValidateAddedComponents();
-	}
 
-	// PASS 3: Resolve entity/component pointers.
-	for (auto &ent : manager->GetEntities())
+	// PASS 3: Resolve entity/component pointers of the new entities.
+	for (Entity *ent : created)
 	{
 		for (auto &component : ent->GetComponents())
 		{
 			if (auto *script = dynamic_cast<SerializableScript *>(component.get()))
-			{
 				script->ResolvePointers();
-			}
 		}
 	}
 
-	// PASS 4: Build entity hierarchy.
-	for (const auto &e : entities)
+	// PASS 4: Build entity hierarchy (parent may be new or already in the scene).
+	for (size_t i = 0; i < entities.size(); ++i)
 	{
-		if (e.GetParentGUID().empty())
+		const std::string &parentGUID = entities[i].GetParentGUID();
+		if (parentGUID.empty())
 			continue;
 
-		Entity *child = nullptr;
 		Entity *parent = nullptr;
-
-		for (auto &ent : manager->GetEntities())
+		if (auto it = byGUID.find(parentGUID); it != byGUID.end())
 		{
-			if (ent->GetGUID() == e.GetGUID())
-				child = ent.get();
-
-			if (ent->GetGUID() == e.GetParentGUID())
-				parent = ent.get();
-
-			if (child && parent)
-				break;
+			parent = it->second;
+		}
+		else
+		{
+			for (auto &ent : manager->GetEntities())
+			{
+				if (ent && ent->GetGUID() == parentGUID)
+				{
+					parent = ent.get();
+					break;
+				}
+			}
 		}
 
-		if (child && parent)
+		if (parent)
 		{
-			child->SetParent(parent);
-
-			LOG_DEBUG("Parented '", e.GetName().c_str(), "' to '", parent->GetName().c_str(), "");
+			created[i]->SetParent(parent);
+			LOG_DEBUG("Parented '", created[i]->GetName().c_str(), "' to '", parent->GetName().c_str(), "'");
 		}
 	}
+
+	return created;
 }
+
 void Engine::FocusOnEntity(Entity *entity)
 {
 	focusTargetName = entity->GetGUID();

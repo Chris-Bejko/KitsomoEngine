@@ -1,4 +1,5 @@
 #pragma once
+#include "ComponentTypeRegistry.h"
 #include "Component.h"
 #include "Logger.h"
 #include "Vector2.h"
@@ -36,8 +37,7 @@ public:
     void Field(const char *name, T *&ptr)
     {
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
-        std::string typeName = typeid(T).name();
-        typeName = std::regex_replace(typeName, std::regex("class "), "");
+        std::string typeName = ComponentTypeName(typeid(T));
 
         serializedFields.push_back(std::make_unique<ComponentRefField>(name, reinterpret_cast<Component **>(&ptr), typeName));
     }
@@ -56,9 +56,7 @@ public:
     {
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
 
-        std::string typeName = typeid(T).name();
-
-        typeName = std::regex_replace(typeName, std::regex("class "), "");
+        std::string typeName = ComponentTypeName(typeid(T));
 
         serializedFields.push_back(std::make_unique<ComponentVectorField<T>>(name, &vec, typeName));
     }

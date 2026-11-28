@@ -81,7 +81,8 @@ public:
     float GetDt() { return dt; }
     void UpdateEditorCamera(float dt);
     void RegisterComponents();
-    void SpawnEntities(const std::vector<SerializedEntity> &entities);
+    // Creates the entities and returns them (in input order).
+    std::vector<Entity *> SpawnEntities(const std::vector<SerializedEntity> &entities);
     std::vector<SerializedEntity> ParseFile(const std::string &fileName);
 
     Entity *SpawnPrefab(const Prefab &prefab, Vector2F position);

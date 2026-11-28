@@ -63,14 +63,14 @@ void ProjectModuleApplySerialized(Entity *entity, const SerializedComponent &ser
         }
         else
         {
-            component = &entity->AddComponent<T>(FromGUID(componentGuid));
+            component = entity->AddComponent<T>(FromGUID(componentGuid));
         }
     }
     else
     {
         if (!entity->HasComponent<T>())
         {
-            component = &entity->AddComponent<T>(FromGUID(componentGuid));
+            component = entity->AddComponent<T>(FromGUID(componentGuid));
         }
         else
         {
