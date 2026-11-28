@@ -18,7 +18,7 @@ namespace
 
     void RegisterProjectComponentFromModule(const char *name, bool allowsMultiple, ComponentAddDefaultFn addDefault, ComponentApplySerializedFn factory)
     {
-        LOG_INFO(
+        LOG_TRACE(
             "DLL requested registration: ",
             name ? name : "<null>");
 
@@ -31,7 +31,7 @@ namespace
 
         const bool registered = ComponentRegistry::get().RegisterExternal(name, allowsMultiple, addDefault, factory);
 
-        LOG_INFO("RegisterExternal result for ", name, ": ", registered ? "SUCCESS" : "FAILED");
+        LOG_TRACE("RegisterExternal result for ", name, ": ", registered ? "SUCCESS" : "FAILED");
 
         if (registered)
         {
@@ -85,20 +85,30 @@ bool ProjectModuleLoader::LoadProjectModule(const std::filesystem::path &project
 // ============================================================
 bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path &projectRoot)
 {
-    LOG_INFO("DLL 1: LoadCompiledProjectModule BEGIN");
+    LOG_TRACE("DLL 1: LoadCompiledProjectModule BEGIN");
 
-    const std::filesystem::path sourceDll = projectRoot / "build" / "Debug" / "GameScripts.dll";
+    // An exported game keeps GameScripts.dll next to the executable; a project
+    // has it in build/<configuration> (this engine DLL's configuration, since
+    // the two must match).
+#ifdef _DEBUG
+    const char *configuration = "Debug";
+#else
+    const char *configuration = "Release";
+#endif
+    std::filesystem::path sourceDll = projectRoot / "GameScripts.dll";
+    if (!std::filesystem::exists(sourceDll))
+        sourceDll = projectRoot / "build" / configuration / "GameScripts.dll";
 
-    LOG_INFO("DLL 2: DLL path = ", sourceDll.string().c_str());
+    LOG_TRACE("DLL 2: DLL path = ", sourceDll.string().c_str());
 
     if (!std::filesystem::exists(sourceDll))
     {
-        LOG_ERROR("DLL 3: GameScripts.dll does not exist");
+        LOG_ERROR("DLL 3: GameScripts.dll not found next to the game or in build/", configuration);
 
         return false;
     }
 
-    LOG_INFO("DLL 4: Calling LoadLibrary");
+    LOG_TRACE("DLL 4: Calling LoadLibrary");
 
     HMODULE loadedModule = LoadLibraryA(sourceDll.string().c_str());
 
@@ -111,7 +121,7 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
         return false;
     }
 
-    LOG_INFO("DLL 6: LoadLibrary SUCCESS");
+    LOG_TRACE("DLL 6: LoadLibrary SUCCESS");
 
     auto registerFn = reinterpret_cast<RegisterProjectComponentsExport>(GetProcAddress(loadedModule, "RegisterProjectComponents"));
 
@@ -126,14 +136,14 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
         return false;
     }
 
-    LOG_INFO("DLL 8: RegisterProjectComponents found");
+    LOG_TRACE("DLL 8: RegisterProjectComponents found");
 
     moduleHandle = loadedModule;
     loadedDllPath = sourceDll;
 
     loadedComponentNames.clear();
 
-    LOG_INFO("DLL 9: Calling RegisterProjectComponents");
+    LOG_TRACE("DLL 9: Calling RegisterProjectComponents");
 
     g_activeModuleLoader = this;
 
@@ -142,7 +152,9 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
 
     g_activeModuleLoader = nullptr;
 
-    LOG_INFO("DLL 10: RegisterProjectComponents returned");
+    LogLoadedScripts();
+
+    LOG_TRACE("DLL 10: RegisterProjectComponents returned");
 
     return true;
 }
@@ -267,7 +279,7 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
         return false;
     }
 
-    LOG_INFO("Loading live project module: ", liveDll.string().c_str());
+    LOG_TRACE("Loading live project module: ", liveDll.string().c_str());
 
     // --------------------------------------------------------
     // Load DLL
@@ -323,7 +335,9 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
 
     g_activeModuleLoader = nullptr;
 
-    LOG_INFO(
+    LogLoadedScripts();
+
+    LOG_TRACE(
         "Project module loaded successfully.");
 
     return true;
@@ -354,6 +368,11 @@ void ProjectModuleLoader::UnloadProjectModule()
 
     if (moduleHandle != nullptr)
     {
+        // The registry's type_index keys point at type_info objects that live
+        // inside the DLL. Hashing/comparing them after FreeLibrary reads unmapped
+        // memory, so they must be removed while the DLL is still loaded.
+        ComponentTypeRegistry::get().UnregisterAllProjectTypes();
+
         FreeLibrary(reinterpret_cast<HMODULE>(moduleHandle));
 
         moduleHandle = nullptr;
@@ -416,6 +435,13 @@ void ProjectModuleLoader::StopWatching()
 
 bool ProjectModuleLoader::ConsumeReloadRequest()
 {
+    // Called every frame on the main thread: safe place to forward the
+    // watcher thread's messages to the logger / editor console.
+    for (const auto &[level, message] : watcher.DrainMessages())
+    {
+        Logger::get().Log(level, message);
+    }
+
     if (!reloadRequested)
     {
         return false;
@@ -448,7 +474,10 @@ const std::vector<std::string> &ProjectModuleLoader::GetLoadedComponentNames() c
 
 bool ProjectModuleLoader::BuildProjectModule(const std::filesystem::path &projectRoot)
 {
-    return ScriptCompiler::GenerateAndCompile(projectRoot.string());
+    const bool ok = ScriptCompiler::GenerateAndCompile(projectRoot.string());
+    lastCompileFailed = ScriptCompiler::lastCompileFailed;
+    lastCompileError = ScriptCompiler::lastError;
+    return ok;
 }
 
 // ============================================================
@@ -458,4 +487,12 @@ bool ProjectModuleLoader::BuildProjectModule(const std::filesystem::path &projec
 void ProjectModuleLoader::RegisterLoadedComponent(const std::string &name)
 {
     loadedComponentNames.push_back(name);
+}
+void ProjectModuleLoader::LogLoadedScripts() const
+{
+    std::string names;
+    for (const std::string &name : loadedComponentNames)
+        names += (names.empty() ? "" : ", ") + name;
+    LOG_INFO("Loaded scripts: ", loadedComponentNames.size(), " component", loadedComponentNames.size() == 1 ? "" : "s",
+             names.empty() ? std::string() : " (" + names + ")");
 }

@@ -1,6 +1,79 @@
 #include "AssetReference.h"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
+#include <vector>
+
+namespace
+{
+    std::filesystem::path &ProjectRootStorage()
+    {
+        static std::filesystem::path root;
+        return root;
+    }
+
+    bool IsAssetsFolder(const std::filesystem::path &component)
+    {
+        std::string name = component.string();
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return name == "assets";
+    }
+
+    // `path` is inside `folder` (both absolute, lexically normal).
+    bool IsInside(const std::filesystem::path &path, const std::filesystem::path &folder, std::filesystem::path &relative)
+    {
+        if (folder.empty())
+            return false;
+        relative = path.lexically_relative(folder);
+        return !relative.empty() && *relative.begin() != "..";
+    }
+}
+
+void AssetReference::SetProjectRoot(const std::filesystem::path &root)
+{
+    ProjectRootStorage() = root.empty() ? std::filesystem::path() : std::filesystem::absolute(root).lexically_normal();
+}
+
+const std::filesystem::path &AssetReference::GetProjectRoot()
+{
+    return ProjectRootStorage();
+}
+
+std::string AssetReference::ToStoredPath(const std::string &anyPath)
+{
+    if (anyPath.empty())
+        return {};
+
+    const std::filesystem::path path = std::filesystem::path(anyPath).lexically_normal();
+    if (!path.is_absolute())
+        return path.generic_string();
+
+    const std::filesystem::path &projectRoot = GetProjectRoot();
+    std::filesystem::path relative;
+    if (IsInside(path, projectRoot, relative))
+        return relative.generic_string();
+
+    // Absolute but not in this project: keep it from an "Assets" folder on.
+    // Prefer the last "Assets" whose file exists in this project, else the
+    // last one (a project path can itself contain a folder named Assets).
+    std::vector<std::filesystem::path> components(path.begin(), path.end());
+    std::string fallback;
+    for (size_t i = components.size(); i-- > 0;)
+    {
+        if (!IsAssetsFolder(components[i]))
+            continue;
+        std::filesystem::path candidate;
+        for (size_t j = i; j < components.size(); ++j)
+            candidate /= components[j];
+        if (fallback.empty())
+            fallback = candidate.generic_string();
+        std::error_code ec;
+        if (!projectRoot.empty() && std::filesystem::exists(projectRoot / candidate, ec))
+            return candidate.generic_string();
+    }
+    return fallback.empty() ? path.string() : fallback;
+}
 
 std::filesystem::path AssetReference::ResolvePath(
     const std::string& projectRelativePath)
@@ -13,11 +86,14 @@ std::filesystem::path AssetReference::ResolvePath(
     if (path.is_absolute())
         return path;
 
-    return std::filesystem::current_path() / path;
+    // Relative to the project (it used to be the working directory, which in
+    // the editor is the engine, not the project).
+    const std::filesystem::path &projectRoot = GetProjectRoot();
+    return (projectRoot.empty() ? std::filesystem::current_path() : projectRoot) / path;
 }
 
 AssetReference::AssetReference(const std::string& path)
-    : path(path)
+    : path(ToStoredPath(path))
 {
 }
 
@@ -25,7 +101,7 @@ void AssetReference::SetPath(const std::string& newPath)
 {
     Unload();
 
-    path = newPath;
+    path = ToStoredPath(newPath);
 
     if (!path.empty())
         Load();

@@ -6,13 +6,21 @@
 #include <functional>
 #include <exception>
 #include <map>
+#include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "Logger.h"
 
+// Polls a directory on a worker thread. The worker never logs directly:
+// log sinks (the editor console) are not thread-safe, so messages are queued
+// and the owner drains them from the main thread via DrainMessages().
 class FileWatcher
 {
 public:
+    using Message = std::pair<LogLevel, std::string>;
+
     ~FileWatcher()
     {
         Stop();
@@ -35,7 +43,22 @@ public:
             watchThread.join();
     }
 
+    // Main thread only: returns and clears messages queued by the worker.
+    std::vector<Message> DrainMessages()
+    {
+        std::lock_guard<std::mutex> lock(messagesMutex);
+        std::vector<Message> drained;
+        drained.swap(pendingMessages);
+        return drained;
+    }
+
 private:
+    void Report(LogLevel level, std::string message)
+    {
+        std::lock_guard<std::mutex> lock(messagesMutex);
+        pendingMessages.emplace_back(level, std::move(message));
+    }
+
     void Run()
     {
         std::map<std::string, 
@@ -65,7 +88,7 @@ private:
                     if (lastWriteTimes.count(path) &&
                         lastWriteTimes[path] != lastWrite)
                     {
-                        LOG_INFO("File changed: ", path.c_str());
+                        Report(LogLevel::Info, "File changed: " + path);
                         callback(path);
                     }
 
@@ -74,7 +97,7 @@ private:
             }
             catch (const std::exception &e)
             {
-                LOG_WARNING("File watcher error: ", e.what());
+                Report(LogLevel::Warning, std::string("File watcher error: ") + e.what());
             }
 
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -85,4 +108,6 @@ private:
     std::function<void(std::string)>     callback;
     std::thread                          watchThread;
     std::atomic<bool>                    running = false;
+    std::mutex                           messagesMutex;
+    std::vector<Message>                 pendingMessages;
 };

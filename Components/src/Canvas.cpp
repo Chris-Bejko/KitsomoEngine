@@ -1,6 +1,5 @@
 #include "Canvas.h"
 #include "Engine.h"
-#include "imgui.h"
 #include "ComponentRegistry.h"
 
 DECLARE_COMPONENT_RULES(Canvas, false)
@@ -17,7 +16,7 @@ bool Canvas::Init()
 
 void Canvas::draw()
 {
-    if (!Engine::get().isEngine)
+    if (!Engine::get().ShowEditorTools())
         return;
     if (renderMode != CanvasRenderMode::ScreenSpace)
         return;
@@ -62,44 +61,6 @@ void Canvas::draw()
 }
 void Canvas::update(float dt) {}
 void Canvas::updateEngine(float dt) {}
-
-void Canvas::DrawEditorButton()
-{
-    ImGui::Separator();
-    ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), "Render Mode");
-    if (ImGui::RadioButton("Screen Space", renderMode == CanvasRenderMode::ScreenSpace))
-    {
-        renderMode = CanvasRenderMode::ScreenSpace;
-        renderModeString = "ScreenSpace";
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("World Space", renderMode == CanvasRenderMode::WorldSpace))
-    {
-        renderMode = CanvasRenderMode::WorldSpace;
-        renderModeString = "WorldSpace";
-    }
-
-    ImGui::Separator();
-    ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), "Scale Mode");
-    if (ImGui::RadioButton("Constant Pixel Size", scaleMode == CanvasScaleMode::ConstantPixelSize))
-    {
-        scaleMode = CanvasScaleMode::ConstantPixelSize;
-        scaleModeString = "ConstantPixelSize";
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Scale With Screen", scaleMode == CanvasScaleMode::ScaleWithScreenSize))
-    {
-        scaleMode = CanvasScaleMode::ScaleWithScreenSize;
-        scaleModeString = "ScaleWithScreenSize";
-    }
-
-    if (scaleMode == CanvasScaleMode::ScaleWithScreenSize)
-    {
-        ImGui::Text("Reference: %.0f x %.0f", 
-                    referenceResolution.x, referenceResolution.y);
-        ImGui::Text("Scale Factor: %.3f", scaleFactor);
-    }
-}
 
 void Canvas::UpdateScaleFactor()
 {

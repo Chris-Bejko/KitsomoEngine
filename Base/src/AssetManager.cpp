@@ -39,7 +39,7 @@ void AssetManager::loadTexture(const std::string &path, bool isEditorAsset)
 
     textures.emplace(key, std::move(texture));
 
-    LOG_INFO("Texture loaded: ", key, " (", textures.at(key).getSize().x, "x", textures.at(key).getSize().y, ")");
+    LOG_TRACE("Texture loaded: ", key, " (", textures.at(key).getSize().x, "x", textures.at(key).getSize().y, ")");
 }
 
 sf::Texture *AssetManager::getTexture(const std::string &path, bool isEditorAsset)
@@ -77,7 +77,7 @@ void AssetManager::loadFont(const std::string &id, const std::string &path)
 
     fonts.emplace(id, std::move(font));
 
-    LOG_INFO("Font loaded: ", id);
+    LOG_TRACE("Font loaded: ", id);
 }
 
 sf::Font *AssetManager::getFont(const std::string &id)
@@ -114,7 +114,7 @@ void AssetManager::LoadAudio(const std::string &path, bool isEditorAsset)
 
     audioBuffers.emplace(key, std::move(buffer));
 
-    LOG_INFO("Audio loaded: ", key, " (", audioBuffers.at(key).getSampleCount(), " samples)");
+    LOG_TRACE("Audio loaded: ", key, " (", audioBuffers.at(key).getSampleCount(), " samples)");
 }
 
 sf::SoundBuffer *AssetManager::GetAudio(const std::string &path)

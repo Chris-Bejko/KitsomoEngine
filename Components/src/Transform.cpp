@@ -22,7 +22,7 @@ Transform::Transform(float x, float y, float scX, float scY)
 	rotation = 0;
 }
 
-Transform::Transform(float x, float y, float scX, float scY, float roation)
+Transform::Transform(float x, float y, float scX, float scY, float rotation)
 {
 	position.x = x;
 	position.y = y;

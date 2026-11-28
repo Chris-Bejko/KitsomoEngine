@@ -1,10 +1,14 @@
 #include "InspectorDialog.h"
+#include "ComponentTypeRegistry.h"
 #include "Entity.h"
 #include "Engine.h"
 #include "imgui.h"
 #include "ColorPalletes.h"
 #include "DialogManager.h"
 #include "Transform.h"
+#include "FieldDrawers.h"
+#include "ComponentInspectors.h"
+#include "SerializableScript.h"
 REGISTER_DIALOG(InspectorDialog);
 
 void InspectorDialog::Draw()
@@ -131,8 +135,7 @@ void InspectorDialog::Draw()
 			if (!script)
 				continue;
 
-			std::string str(typeid(*e).name());
-			str = std::regex_replace(str, std::regex("class "), "");
+			std::string str = ComponentTypeName(typeid(*e));
 			auto &fields = script->GetSerializedFields();
 
 			if (str == "Transform")
@@ -175,11 +178,11 @@ void InspectorDialog::Draw()
 			int uniqueFieldId = 0;
 			for (auto &field : fields)
 			{
-				field->Draw({displayEntity, script, uniqueId + "##" + std::to_string(uniqueFieldId)});
+				FieldDrawerRegistry::get().Draw(*field, {displayEntity, script, uniqueId + "##" + std::to_string(uniqueFieldId)});
 				uniqueFieldId++;
 			}
 			// Fields
-			e->DrawEditorButton();
+			ComponentInspectorRegistry::get().DrawExtras(*e, displayEntity);
 			ImGui::EndChild();
 			ImGui::PopStyleColor();
 			ImGui::Spacing();

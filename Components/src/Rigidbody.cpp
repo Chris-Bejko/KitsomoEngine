@@ -26,11 +26,16 @@ bool Rigidbody::Init()
     Field("isStatic", isStatic);
     Field("isKinematic", isKinematic);
     Field("useGravity", useGravity);
+    Field("interpolate", interpolate);
     return true;
 }
 
-void Rigidbody::update(float dt)
+void Rigidbody::fixedUpdate(float dt)
 {
+    // Pose before this step, for render interpolation.
+    previousPosition = entity->transform->GetWorldPosition();
+    hasPreviousPosition = true;
+
     if (isStatic)
         return; // static objects never move
 
@@ -41,14 +46,16 @@ void Rigidbody::update(float dt)
         initialForce = Vector2F(0, 0);
     }
 
-    // Apply forces
-    velocity.x += force.x;
-    velocity.y += force.y;
+    // Instant changes (impulses, collision response), then continuous force.
+    velocity += pendingVelocityChange;
+    pendingVelocityChange = Vector2F(0, 0);
+
+    velocity += force * (InverseMass() * dt);
     force = Vector2F(0, 0);
 
     // Gravity
     if (useGravity && !isKinematic)
-        velocity.y += gravityScale * GRAVITY * mass * dt;
+        velocity.y += gravityScale * GRAVITY * dt; // acceleration: independent of mass
 
     // Drag
     if (!isKinematic)
@@ -81,6 +88,26 @@ void Rigidbody::SetForce(float x, float y)
 void Rigidbody::AddForce(const Vector2F force)
 {
     this->force += force;
+}
+
+void Rigidbody::AddImpulse(const Vector2F impulse)
+{
+    pendingVelocityChange += impulse * InverseMass();
+}
+
+void Rigidbody::AddVelocityChange(const Vector2F deltaVelocity)
+{
+    pendingVelocityChange += deltaVelocity;
+}
+
+bool Rigidbody::GetInterpolatedPosition(float alpha, Vector2F &out)
+{
+    if (!interpolate || !hasPreviousPosition || isStatic)
+        return false;
+
+    const Vector2F current = entity->transform->GetWorldPosition();
+    out = previousPosition + (current - previousPosition) * alpha;
+    return true;
 }
 
 Vector2F Rigidbody::GetVelocity()

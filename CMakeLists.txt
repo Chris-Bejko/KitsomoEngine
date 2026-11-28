@@ -11,21 +11,35 @@ option(ECSEngine_COMPILE_ALL_FOR_COVERAGE "Compile all engine source files into 
 # Remove SFML_STATIC - using dynamic SFML now
 add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 
-# Source files
-file(GLOB ROOT_SOURCES        CONFIGURE_DEPENDS "*.cpp")
-file(GLOB BASE_SOURCES        CONFIGURE_DEPENDS "Base/src/*.cpp")
-file(GLOB MANAGER_SOURCES     CONFIGURE_DEPENDS "Managers/src/*.cpp")
-file(GLOB SYSTEM_SOURCES      CONFIGURE_DEPENDS "Systems/src/*.cpp")
-file(GLOB DATA_SOURCES        CONFIGURE_DEPENDS "DataClasses/src/*.cpp")
-file(GLOB DIALOG_SOURCES       CONFIGURE_DEPENDS "Dialogs/src/*.cpp")
-file(GLOB TOOL_SOURCES        CONFIGURE_DEPENDS "Tools/src/*.cpp")
-file(GLOB HOT_RELOAD_SOURCES  CONFIGURE_DEPENDS "HotReloading/src/*.cpp")
-file(GLOB COLLISION_SOURCES   CONFIGURE_DEPENDS "Collision/*.cpp")
-file(GLOB UI_SOURCES          CONFIGURE_DEPENDS "UI/*.cpp")
-file(GLOB COMPONENTS_SOURCES  CONFIGURE_DEPENDS "Components/src/*.cpp")
-file(GLOB PROJECT_EXPLORER_SOURCES  CONFIGURE_DEPENDS "ProjectExplorer/src/*.cpp")
-file(GLOB SERIALIZATION_SOURCES  CONFIGURE_DEPENDS "Serialization/src/*.cpp")
-list(REMOVE_ITEM ROOT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
+# ============================================================================
+# Sources
+#
+#   Core    ECSEngineCore.dll: entities, components, systems, physics,
+#           serialization, assets, scenes, loading the scripts DLL.
+#           No ImGui. Linked by the editor, the exported game and the
+#           project's scripts DLL.
+#   Editor  object library linked into the editor executable: ImGui,
+#           dialogs, inspector drawers, gizmos, undo/clipboard, the project
+#           explorer, the exporter, EditorApp and the scene tools.
+#           (An OBJECT library, not STATIC: dialogs self-register through
+#           static initialisers, which a static library would drop.)
+# ============================================================================
+file(GLOB BASE_SOURCES             CONFIGURE_DEPENDS "Base/src/*.cpp")
+file(GLOB MANAGER_SOURCES          CONFIGURE_DEPENDS "Managers/src/*.cpp")
+file(GLOB SYSTEM_SOURCES           CONFIGURE_DEPENDS "Systems/src/*.cpp")
+file(GLOB DATA_SOURCES             CONFIGURE_DEPENDS "DataClasses/src/*.cpp")
+file(GLOB TOOL_SOURCES             CONFIGURE_DEPENDS "Tools/src/*.cpp")
+file(GLOB HOT_RELOAD_SOURCES       CONFIGURE_DEPENDS "HotReloading/src/*.cpp")
+file(GLOB COLLISION_SOURCES        CONFIGURE_DEPENDS "Collision/*.cpp")
+file(GLOB UI_SOURCES               CONFIGURE_DEPENDS "UI/*.cpp")
+file(GLOB COMPONENTS_SOURCES       CONFIGURE_DEPENDS "Components/src/*.cpp")
+file(GLOB SERIALIZATION_SOURCES    CONFIGURE_DEPENDS "Serialization/src/*.cpp")
+file(GLOB RUNTIME_SOURCES          CONFIGURE_DEPENDS "Runtime/src/*.cpp")
+
+file(GLOB DIALOG_SOURCES           CONFIGURE_DEPENDS "Dialogs/src/*.cpp")
+file(GLOB EDITOR_TOOL_SOURCES      CONFIGURE_DEPENDS "Editor/src/*.cpp")
+file(GLOB PROJECT_EXPLORER_SOURCES CONFIGURE_DEPENDS "ProjectExplorer/src/*.cpp")
+file(GLOB COMMAND_SOURCES          CONFIGURE_DEPENDS "Commands/*.cpp")
 
 set(IMGUI_SOURCES
     imgui/imgui.cpp
@@ -35,8 +49,8 @@ set(IMGUI_SOURCES
     imgui/imgui-SFML.cpp
 )
 
-add_library(ECSEngineCore SHARED
-    ${ROOT_SOURCES}
+set(CORE_SOURCES
+    Engine.cpp
     ${BASE_SOURCES}
     ${MANAGER_SOURCES}
     ${SYSTEM_SOURCES}
@@ -44,79 +58,68 @@ add_library(ECSEngineCore SHARED
     ${TOOL_SOURCES}
     ${HOT_RELOAD_SOURCES}
     ${COLLISION_SOURCES}
-    ${COMPONENTS_SOURCES}
-    ${PROJECT_EXPLORER_SOURCES}
     ${UI_SOURCES}
-    ${IMGUI_SOURCES}
-    ${DIALOG_SOURCES}
+    ${COMPONENTS_SOURCES}
     ${SERIALIZATION_SOURCES}
+    ${RUNTIME_SOURCES}
 )
 
-set_target_properties(ECSEngineCore PROPERTIES 
-    WINDOWS_EXPORT_ALL_SYMBOLS ON
+set(EDITOR_SOURCES
+    ${DIALOG_SOURCES}
+    ${EDITOR_TOOL_SOURCES}
+    ${PROJECT_EXPLORER_SOURCES}
+    ${COMMAND_SOURCES}
+    ${IMGUI_SOURCES}
 )
 
-add_executable(ECSEngine main.cpp)
-
-# Includes
-target_include_directories(ECSEngineCore PUBLIC
+# Header folders. Core's deliberately exclude imgui/ and the editor folders,
+# so any core file that includes an editor header fails to compile.
+set(CORE_INCLUDE_DIRS
     .
     Base/include/
     Managers/include/
     Systems/include/
     DataClasses/include/
     Tools/include/
-    Dialogs/include/
-    Dialogs/include/base/
     HotReloading/include/
-    ProjectExplorer/include/
     Serialization/include/
+    Runtime/include/
     Components/
-    imgui/
     include/
     Collision/
-    Commands/
     UI/
 )
+set(EDITOR_INCLUDE_DIRS
+    Dialogs/include/
+    Dialogs/include/base/
+    Editor/include/
+    ProjectExplorer/include/
+    Commands/
+    imgui/
+)
 
-target_include_directories(ECSEngine PRIVATE .)
+add_library(ECSEngineCore SHARED ${CORE_SOURCES})
+set_target_properties(ECSEngineCore PROPERTIES
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+target_include_directories(ECSEngineCore PUBLIC ${CORE_INCLUDE_DIRS})
+
+add_library(ECSEngineEditor OBJECT ${EDITOR_SOURCES})
+target_include_directories(ECSEngineEditor PUBLIC ${EDITOR_INCLUDE_DIRS})
+target_link_libraries(ECSEngineEditor PUBLIC ECSEngineCore)
+
+add_executable(ECSEngine main.cpp)
+target_link_libraries(ECSEngine PRIVATE ECSEngineEditor ECSEngineCore)
 
 if(ECSEngine_COMPILE_ALL_FOR_COVERAGE)
     add_library(ECSEngineCoverageObjects OBJECT
-        ${ROOT_SOURCES}
-        ${BASE_SOURCES}
-        ${MANAGER_SOURCES}
-        ${SYSTEM_SOURCES}
-        ${DATA_SOURCES}
-        ${TOOL_SOURCES}
-        ${HOT_RELOAD_SOURCES}
-        ${COLLISION_SOURCES}
-        ${COMPONENTS_SOURCES}
-        ${PROJECT_EXPLORER_SOURCES}
-        ${UI_SOURCES}
-        ${IMGUI_SOURCES}
-        ${DIALOG_SOURCES}
-        ${SERIALIZATION_SOURCES}
+        ${CORE_SOURCES}
+        ${EDITOR_SOURCES}
     )
 
     target_include_directories(ECSEngineCoverageObjects PRIVATE
-        .
-        Base/include/
-        Managers/include/
-        Systems/include/
-        DataClasses/include/
-        Tools/include/
-        Dialogs/include/
-        Dialogs/include/base/
-        HotReloading/include/
-        ProjectExplorer/include/
-        Serialization/include/
-        Components/
-        imgui/
-        include/
-        Collision/
-        Commands/
-        UI/
+        ${CORE_INCLUDE_DIRS}
+        ${EDITOR_INCLUDE_DIRS}
     )
 endif()
 
@@ -128,19 +131,19 @@ if(ECSEngine_ENABLE_RUNTIME)
 
     target_link_directories(ECSEngineCore PUBLIC "${CMAKE_SOURCE_DIR}/lib")
 
-    # Link dynamic SFML libs (no -s suffix = dynamic, -d = debug)
+    # Link dynamic SFML libs (no -s suffix = dynamic; -d = debug, used by the
+    # Debug configuration only, so Release builds link release SFML).
+    set(SFML_SUFFIX "$<$<CONFIG:Debug>:-d>")
     target_link_libraries(ECSEngineCore PUBLIC
-        sfml-graphics-d
-        sfml-window-d
-        sfml-system-d
-        sfml-audio-d
+        sfml-graphics${SFML_SUFFIX}
+        sfml-window${SFML_SUFFIX}
+        sfml-system${SFML_SUFFIX}
+        sfml-audio${SFML_SUFFIX}
         opengl32
         winmm
         gdi32
     )
 endif()
-
-target_link_libraries(ECSEngine PRIVATE ECSEngineCore)
 
 include(CTest)
 
@@ -148,10 +151,14 @@ if(BUILD_TESTING)
     add_executable(ECSEngineUnitTests
         Tests/TestSuite.cpp
         Base/src/ComponentTypeRegistry.cpp
+        Base/src/Component.cpp
+        Base/src/ObjectRegistry.cpp
         DataClasses/src/AssetReference.cpp
         DataClasses/src/Prefab.cpp
         Systems/src/EventSystem.cpp
         Systems/src/SystemManager.cpp
+        Tools/src/Logger.cpp
+        Commands/CommandSingletons.cpp
     )
 
     target_include_directories(ECSEngineUnitTests PRIVATE
@@ -161,6 +168,9 @@ if(BUILD_TESTING)
         Serialization/include/
         Systems/include/
         Tools/include/
+        Editor/include/
+        Collision/
+        include/
     )
 
     function(add_engine_unit_test test_name)
@@ -183,18 +193,41 @@ if(BUILD_TESTING)
     add_engine_unit_test(Clipboard.CopiesAndClearsSerializedEntities)
     add_engine_unit_test(Systems.UpdatesRegisteredSystems)
     add_engine_unit_test(Assets.MaintainsReferenceLifecycleAndPaths)
+    add_engine_unit_test(Registry.TypeNameUsesRegisteredNameOrStripsPrefix)
+    add_engine_unit_test(Registry.ProjectTypesAreDroppedButIdsAreKept)
+    add_engine_unit_test(Prefab.InstancesGetUniqueGuidsAndInternalRefs)
+    add_engine_unit_test(Timestep.RunsStepsIndependentOfFrameRate)
+    add_engine_unit_test(Timestep.CapsStepsAndDropsBacklog)
+    add_engine_unit_test(Broadphase.FindsOverlapsOnceAndSkipsFarBoxes)
+    add_engine_unit_test(Broadphase.MatchesBruteForceIncludingLargeAndInvalidBoxes)
+    add_engine_unit_test(Fields.TypedRoundTripAndLegacyStrings)
+    add_engine_unit_test(Fields.RejectMismatchAndKeepValue)
+    add_engine_unit_test(SceneFormat.MigratesOldAndRejectsNewer)
+    add_engine_unit_test(Export.RefusesEngineAndProjectFolders)
+    add_engine_unit_test(Export.OnlyClearsExportFolders)
+    add_engine_unit_test(Handle.ReadsNullOnceTheObjectIsDestroyed)
+    add_engine_unit_test(Assets.PathsAreStoredRelativeToTheProject)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)
-    # Copy SFML DLLs next to exe so they're found at runtime
+    # Headless check of a real project: loads and round-trips every scene and
+    # prefab. Run from the engine root:
+    #   build/Debug/ECSEngineProjectCheck.exe "Projects/Color Bullets"
+    add_executable(ECSEngineProjectCheck Tools/ProjectCheck/ProjectCheckMain.cpp)
+    # Uses EditorApp (Play/Stop) and the exporter, so it links the editor too.
+    target_link_libraries(ECSEngineProjectCheck PRIVATE ECSEngineEditor ECSEngineCore)
+
+    # Copy SFML DLLs next to the executables so they're found at runtime
     set(SFML_BIN_DIR "${CMAKE_SOURCE_DIR}/bin")
-    add_custom_command(TARGET ECSEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${SFML_BIN_DIR}/sfml-graphics-d-2.dll"
-            "${SFML_BIN_DIR}/sfml-window-d-2.dll"
-            "${SFML_BIN_DIR}/sfml-system-d-2.dll"
-            "${SFML_BIN_DIR}/sfml-audio-d-2.dll"
-            "${SFML_BIN_DIR}/OpenAL32.dll"
-            $<TARGET_FILE_DIR:ECSEngine>
-    )
+    foreach(exe_target ECSEngine ECSEngineProjectCheck)
+        add_custom_command(TARGET ${exe_target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SFML_BIN_DIR}/sfml-graphics${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/sfml-window${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/sfml-system${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/sfml-audio${SFML_SUFFIX}-2.dll"
+                "${SFML_BIN_DIR}/OpenAL32.dll"
+                $<TARGET_FILE_DIR:${exe_target}>
+        )
+    endforeach()
 endif()

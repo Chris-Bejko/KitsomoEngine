@@ -3,12 +3,18 @@
 #include "Engine.h"
 #include "Rigidbody.h"
 #include "Transform.h"
-CollisionSystem *CollisionSystem::s_instance = nullptr;
+#include "Collider.h"
+#include "Entity.h"
+CollisionSystem &CollisionSystem::get()
+{
+	static CollisionSystem instance;
+	return instance;
+}
 
 bool CollisionSystem::AABB(sf::FloatRect a, sf::FloatRect b)
 {
 	return (a.left + a.width > b.left &&
-			b.left + a.width > a.left &&
+			b.left + b.width > a.left &&
 			b.top + b.height > a.top &&
 			a.top + a.height > b.top);
 }
@@ -153,12 +159,13 @@ void CollisionSystem::ResolveCollision(Collider* a, Collider* b)
     float invMassA = aStatic ? 0.f : 1.f / massA;
     float invMassB = bStatic ? 0.f : 1.f / massB;
 
+    // j is an impulse; j * invMass is the resulting velocity change.
     float j = -(1.f + bounciness) * velAlongNormal / (invMassA + invMassB);
 
     if (rbA && !aStatic)
-        rbA->AddForce(Vector2F(j * invMassA * normal.x, j * invMassA * normal.y));
+        rbA->AddVelocityChange(Vector2F(j * invMassA * normal.x, j * invMassA * normal.y));
     if (rbB && !bStatic)
-        rbB->AddForce(Vector2F(-j * invMassB * normal.x, -j * invMassB * normal.y));
+        rbB->AddVelocityChange(Vector2F(-j * invMassB * normal.x, -j * invMassB * normal.y));
 
     // Friction
     sf::Vector2f tangent(normal.y, -normal.x); // perpendicular to normal
@@ -171,9 +178,9 @@ void CollisionSystem::ResolveCollision(Collider* a, Collider* b)
     jt = std::clamp(jt, -std::abs(j) * frictionCoeff, std::abs(j) * frictionCoeff);
 
     if (rbA && !aStatic)
-        rbA->AddForce(Vector2F(jt * invMassA * tangent.x, jt * invMassA * tangent.y));
+        rbA->AddVelocityChange(Vector2F(jt * invMassA * tangent.x, jt * invMassA * tangent.y));
     if (rbB && !bStatic)
-        rbB->AddForce(Vector2F(-jt * invMassB * tangent.x, -jt * invMassB * tangent.y));
+        rbB->AddVelocityChange(Vector2F(-jt * invMassB * tangent.x, -jt * invMassB * tangent.y));
 }
 
 bool CollisionSystem::AABBvsCircle(sf::FloatRect box, sf::Vector2f circlePos, float radius)
@@ -188,18 +195,174 @@ bool CollisionSystem::AABBvsCircle(sf::FloatRect box, sf::Vector2f circlePos, fl
 	return (dx * dx + dy * dy) < (radius * radius);
 }
 
-bool CollisionSystem::ActiveCollision(Collider *a, Collider *b)
+// ============================================================
+// Collider registry
+// ============================================================
+
+CollisionSystem::ColliderID CollisionSystem::RegisterCollider(Collider *collider)
 {
-	return activeCollisions.count({a, b}) || activeCollisions.count({b, a});
+	const ColliderID id = nextColliderID++;
+	liveColliders[id] = collider;
+	return id;
 }
 
-void CollisionSystem::SetActive(Collider *a, Collider *b)
+void CollisionSystem::UnregisterCollider(ColliderID id)
 {
-	activeCollisions.insert({a, b});
+	// Contacts referencing it are dropped on the next Step (no Exit: there is
+	// no live collider left to pass to the callback).
+	liveColliders.erase(id);
 }
 
-void CollisionSystem::SetInactive(Collider *a, Collider *b)
+Collider *CollisionSystem::Find(ColliderID id) const
 {
-	activeCollisions.erase({a, b});
-	activeCollisions.erase({b, a});
+	auto it = liveColliders.find(id);
+	return it == liveColliders.end() ? nullptr : it->second;
+}
+
+void CollisionSystem::ClearContacts()
+{
+	contacts.clear();
+}
+
+std::uint64_t CollisionSystem::ContactKey(ColliderID a, ColliderID b)
+{
+	if (a > b)
+		std::swap(a, b);
+	return (static_cast<std::uint64_t>(a) << 32) | b;
+}
+
+// ============================================================
+// Step
+// ============================================================
+
+void CollisionSystem::Step(const std::vector<std::unique_ptr<Entity>> &entities)
+{
+	// 1. Gather colliders of active entities, with their bounds.
+	stepColliders.clear();
+	stepBoxes.clear();
+
+	for (const auto &entity : entities)
+	{
+		if (!entity || entity->IsPendingDestroy() || !entity->IsActiveInHierarchy())
+			continue;
+
+		for (const auto &component : entity->GetComponents())
+		{
+			auto *collider = dynamic_cast<Collider *>(component.get());
+			if (!collider)
+				continue;
+
+			const sf::FloatRect bounds = collider->GetBounds();
+			stepColliders.push_back(collider);
+			stepBoxes.push_back({bounds.left, bounds.top, bounds.left + bounds.width, bounds.top + bounds.height});
+		}
+	}
+
+	// 2 + 3. Broadphase candidates, then the exact shape test.
+	std::unordered_map<std::uint64_t, Contact> current;
+	std::vector<std::uint64_t> order; // deterministic iteration order
+
+	for (const auto &[i, j] : grid.FindPairs(stepBoxes))
+	{
+		Collider *a = stepColliders[i];
+		Collider *b = stepColliders[j];
+
+		// An entity's own colliders never collide with each other.
+		if (a->entity == b->entity)
+			continue;
+
+		if (!CheckCollision(a, b))
+			continue;
+
+		Contact contact;
+		contact.a = a->GetColliderID();
+		contact.b = b->GetColliderID();
+		contact.trigger = a->IsTrigger() || b->IsTrigger();
+
+		const std::uint64_t key = ContactKey(contact.a, contact.b);
+		if (current.emplace(key, contact).second)
+			order.push_back(key);
+	}
+
+	// 4. Physics response for solid contacts.
+	for (std::uint64_t key : order)
+	{
+		const Contact &contact = current[key];
+		if (contact.trigger)
+			continue;
+
+		Collider *a = Find(contact.a);
+		Collider *b = Find(contact.b);
+		if (a && b)
+			ResolveCollision(a, b);
+	}
+
+	// 5. Work out Enter/Stay/Exit, commit the new contact set, then dispatch.
+	//    Committing first means a callback that triggers re-entrant collision
+	//    work sees consistent state.
+	std::vector<std::pair<Contact, Phase>> events;
+	events.reserve(order.size() + contacts.size());
+
+	for (std::uint64_t key : order)
+	{
+		const bool wasTouching = contacts.count(key) != 0;
+		events.emplace_back(current[key], wasTouching ? Phase::Stay : Phase::Enter);
+	}
+
+	std::vector<std::uint64_t> ended;
+	for (const auto &[key, contact] : contacts)
+	{
+		if (current.count(key) == 0)
+			ended.push_back(key);
+	}
+	std::sort(ended.begin(), ended.end());
+	for (std::uint64_t key : ended)
+		events.emplace_back(contacts[key], Phase::Exit);
+
+	contacts = std::move(current);
+
+	for (const auto &[contact, phase] : events)
+		Dispatch(contact, phase);
+}
+
+void CollisionSystem::Dispatch(const Contact &contact, Phase phase)
+{
+	// Look both colliders up again for each callback: an earlier callback may
+	// have destroyed either of them.
+	auto deliver = [&](ColliderID selfID, ColliderID otherID)
+	{
+		Collider *self = Find(selfID);
+		Collider *other = Find(otherID);
+		if (!self || !other || !self->entity || !other->entity)
+			return;
+
+		// Same rule as before: no callbacks into, or about, entities that are
+		// being destroyed or have been deactivated.
+		if (self->entity->IsPendingDestroy() || other->entity->IsPendingDestroy() ||
+			!self->entity->IsActiveInHierarchy() || !other->entity->IsActiveInHierarchy())
+			return;
+
+		Entity *receiver = self->entity;
+		if (contact.trigger)
+		{
+			switch (phase)
+			{
+			case Phase::Enter: receiver->OnTriggerEnter(*other); break;
+			case Phase::Stay: receiver->OnTriggerStay(*other); break;
+			case Phase::Exit: receiver->OnTriggerExit(*other); break;
+			}
+		}
+		else
+		{
+			switch (phase)
+			{
+			case Phase::Enter: receiver->OnCollisionEnter(*other); break;
+			case Phase::Stay: receiver->OnCollisionStay(*other); break;
+			case Phase::Exit: receiver->OnCollisionExit(*other); break;
+			}
+		}
+	};
+
+	deliver(contact.a, contact.b);
+	deliver(contact.b, contact.a);
 }

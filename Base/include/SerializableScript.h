@@ -1,4 +1,5 @@
 #pragma once
+#include "ComponentTypeRegistry.h"
 #include "Component.h"
 #include "Logger.h"
 #include "Vector2.h"
@@ -11,6 +12,7 @@
 #include "DynamicVectorField.h"
 #include "ComponentRefField.h"
 #include "ComponentVectorField.h"
+#include "Handle.h"
 class SerializableScript : public Component
 {
     friend class Entity;
@@ -24,6 +26,28 @@ public:
     void Field(const char *name, unsigned int &val);
     void Field(const char *name, Entity *&ptr);
 
+    // Safe references (Handle.h): saved exactly like Entity* / T* fields, so a
+    // scene keeps working when a member changes from a raw pointer to a Handle.
+    void Field(const char *name, Handle<Entity> &handle);
+
+    template <typename T>
+    void Field(const char *name, Handle<T> &handle)
+    {
+        static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
+        Handle<T> *slot = &handle;
+        serializedFields.push_back(std::make_unique<ComponentRefField>(
+            name,
+            [slot]() -> Component * { return slot->Get(); },
+            [slot](Component *component) -> bool {
+                T *typed = dynamic_cast<T *>(component);
+                if (component && !typed)
+                    return false;
+                *slot = typed;
+                return true;
+            },
+            ComponentTypeName(typeid(T))));
+    }
+
     template <typename T, typename Derived>
     void Field(const char *name, VectorBase<T, Derived> &val)
     {
@@ -36,10 +60,23 @@ public:
     void Field(const char *name, T *&ptr)
     {
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
-        std::string typeName = typeid(T).name();
-        typeName = std::regex_replace(typeName, std::regex("class "), "");
+        std::string typeName = ComponentTypeName(typeid(T));
 
-        serializedFields.push_back(std::make_unique<ComponentRefField>(name, reinterpret_cast<Component **>(&ptr), typeName));
+        // Typed access: a component of the wrong type is rejected rather than
+        // reinterpret_cast into the T* member (which also broke if T was not
+        // at offset 0 inside the component).
+        T **slot = &ptr;
+        serializedFields.push_back(std::make_unique<ComponentRefField>(
+            name,
+            [slot]() -> Component * { return *slot; },
+            [slot](Component *component) -> bool {
+                T *typed = dynamic_cast<T *>(component);
+                if (component && !typed)
+                    return false;
+                *slot = typed;
+                return true;
+            },
+            typeName));
     }
 
     template <typename T>
@@ -51,14 +88,25 @@ public:
     // Field for vector of Entity*
     void Field(const char *name, std::vector<Entity *> &vec);
 
+    // Lists of safe references (Handle.h). Saved exactly like the raw-pointer
+    // lists. An entry whose object is destroyed during play reads as nullptr
+    // (it is not removed, so indices stay stable).
+    void Field(const char *name, std::vector<Handle<Entity>> &vec);
+
+    template <typename T>
+    void Field(const char *name, std::vector<Handle<T>> &vec)
+    {
+        static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
+        serializedFields.push_back(
+            std::make_unique<ComponentVectorField<T, Handle<T>>>(name, &vec, ComponentTypeName(typeid(T))));
+    }
+
     template <typename T>
     void Field(const char *name, std::vector<T *> &vec)
     {
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
 
-        std::string typeName = typeid(T).name();
-
-        typeName = std::regex_replace(typeName, std::regex("class "), "");
+        std::string typeName = ComponentTypeName(typeid(T));
 
         serializedFields.push_back(std::make_unique<ComponentVectorField<T>>(name, &vec, typeName));
     }

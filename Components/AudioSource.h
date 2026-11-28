@@ -34,8 +34,10 @@ class AudioSource : public SerializableScript
         // Setters
         void SetPlayingOffset(float offset);
 
-        // Editor
-        void DrawEditorButton() override;
+        bool IsPaused() const { return sound.getStatus() == sf::Sound::Paused; }
+        bool HasAudio() const { return !audioFile.GetPath().empty(); }
+        std::string GetAudioName() const { return audioFile.GetName(); }
+
         void SetAudio(const Audio& audio);
         void RefreshAudio();
     private:

@@ -56,9 +56,10 @@ void Player::updateEngine(float dt)
 
 void Player::update(float dt)
 {
+	//Test change
 	lastColor.SetColor(lastColorString);
-	LOG_INFO("HOT RELOAD WORKS");
-	camera->Follow(sf::Vector2f(entity->transform->position.x, entity->transform->position.y));
+	if (!spawnPoint)
+		return; // destroyed (e.g. by a scene change); nothing to shoot from
 	SetSpawnPointPosition();
 	spawnPoint->rotation = entity->transform->rotation;
 	timer += dt;
@@ -112,6 +113,12 @@ void Player::update(float dt)
 	}
 
 	LookAtMouse();
+
+	// After moving, so the camera centres on where the player is THIS frame
+	// (applied in Camera::lateUpdate). Following first left the camera a
+	// frame behind, and the player jittered on screen.
+	if (camera)
+		camera->Follow(sf::Vector2f(entity->transform->position.x, entity->transform->position.y));
 }
 
 void Player::SetSpawnPointPosition()

@@ -52,7 +52,8 @@ void RegisterProjectComponent(RegisterProjectComponentFn registerFn, const char 
 {
     ComponentID id = ComponentTypeRegistry::get().GetOrCreateID(name);
 
-    ComponentTypeRegistry::get().AssociateType<T>(id);
+    // Tracked as a project type so the engine can drop it before FreeLibrary.
+    ComponentTypeRegistry::get().AssociateProjectType<T>(id);
 
     registerFn(name, ComponentRegistrationMeta<T>::allowMultiple, &ProjectModuleAddDefault<T>, &ProjectModuleApplySerialized<T>);
 }

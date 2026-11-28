@@ -119,6 +119,10 @@ def generate_cmake(scripts):
     lines.append('    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/Debug"')
     lines.append('    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/Debug"')
     lines.append('    ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/Debug"')
+    # Release: built by the exporter for Release exports.
+    lines.append('    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${PROJECT_ROOT}/build/Release"')
+    lines.append('    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${PROJECT_ROOT}/build/Release"')
+    lines.append('    ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${PROJECT_ROOT}/build/Release"')
     lines.append('    PDB_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/PDB"')
     lines.append('    PDB_NAME_DEBUG "GameScripts_${BUILD_GENERATION}"')
     lines.append('    COMPILE_PDB_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/PDB"')
@@ -141,9 +145,7 @@ def generate_cmake(scripts):
     lines.append('    "${ENGINE_ROOT}/Components"')
     lines.append('    "${ENGINE_ROOT}/Serialization/include"')
     lines.append('    "${ENGINE_ROOT}/UI"')
-    lines.append('    "${ENGINE_ROOT}/Commands"')
     lines.append('    "${ENGINE_ROOT}/include"')
-    lines.append('    "${ENGINE_ROOT}/imgui"')
     lines.append('    "${PROJECT_ROOT}/Assets/Scripts"')
     lines.append(")")
     lines.append("")
@@ -163,17 +165,19 @@ def generate_cmake(scripts):
 
     lines.append(
         'target_link_directories(GameScripts PRIVATE '
-        '"${ENGINE_ROOT}/build/Debug" '
+        '"${ENGINE_ROOT}/build/$<CONFIG>" '
         '"${ENGINE_ROOT}/lib")'
     )
     lines.append("")
 
     lines.append("target_link_libraries(GameScripts PRIVATE")
     lines.append("    ECSEngineCore")
-    lines.append("    sfml-graphics")
-    lines.append("    sfml-window")
-    lines.append("    sfml-system")
-    lines.append("    sfml-audio")
+    # Debug scripts must use the debug SFML the debug engine uses (and Release
+    # the release one): mixing them mixes two C runtimes in one process.
+    lines.append("    sfml-graphics$<$<CONFIG:Debug>:-d>")
+    lines.append("    sfml-window$<$<CONFIG:Debug>:-d>")
+    lines.append("    sfml-system$<$<CONFIG:Debug>:-d>")
+    lines.append("    sfml-audio$<$<CONFIG:Debug>:-d>")
     lines.append(")")
     lines.append("")
 

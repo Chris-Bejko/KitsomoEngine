@@ -8,11 +8,7 @@ class UIButton;
 class UIEventSystem
 {
 public:
-    static UIEventSystem& get()
-    {
-        static UIEventSystem instance;
-        return instance;
-    }
+    static UIEventSystem &get();
 
     void Update();
     void Register(UIButton* button);

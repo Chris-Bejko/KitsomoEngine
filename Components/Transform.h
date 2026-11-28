@@ -9,7 +9,7 @@ public:
 	Transform(float x, float y);
 	Transform(float x, float y, float scX, float scY);
 
-	Transform(float x, float y, float scX, float scY, float roation);
+	Transform(float x, float y, float scX, float scY, float rotation);
 	virtual ~Transform();
 
 	bool Init() override final;

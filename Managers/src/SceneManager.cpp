@@ -1,6 +1,7 @@
 #include "SceneManager.h"
 #include "Engine.h"
 #include "Logger.h"
+#include "AssetReference.h"
 #include <filesystem>
 #include <algorithm>
 
@@ -8,7 +9,7 @@ void SceneManager::Init()
 {
     if (!HasProjectRoot())
     {
-        LOG_INFO("SceneManager initialized without an active project");
+        LOG_TRACE("SceneManager initialized without an active project");
         return;
     }
 
@@ -138,13 +139,14 @@ bool SceneManager::OpenProject(const std::string& path)
     SetProjectRoot(root.string());
     currentScene.clear();
     loadedScenes.clear();
-    LOG_INFO("Opened project: ", root.string().c_str());
+    LOG_TRACE("Opened project: ", root.string().c_str());
     return true;
 }
 
 void SceneManager::ClearProjectRoot()
 {
     projectRoot.clear();
+    AssetReference::SetProjectRoot({});
     currentScene.clear();
     loadedScenes.clear();
 }
@@ -153,6 +155,8 @@ void SceneManager::SetProjectRoot(const std::string& path)
 {
     projectRoot = std::filesystem::absolute(path);
     std::filesystem::create_directories(projectRoot);
+    // Asset paths are stored relative to this and resolved against it.
+    AssetReference::SetProjectRoot(projectRoot);
 }
 
 std::string SceneManager::GetProjectRoot() const
@@ -236,4 +240,12 @@ std::vector<std::string> SceneManager::GetAvailableScenes()
             scenes.push_back(entry.path().stem().string());
     }
     return scenes;
+}
+
+// Defined out-of-line so the engine DLL and the GameScripts DLL share
+// one instance (an inline function-local static is duplicated per module).
+SceneManager &SceneManager::get()
+{
+	static SceneManager instance;
+	return instance;
 }

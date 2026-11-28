@@ -32,11 +32,11 @@ public:
 	Vector2F GetMouseVector();
 
 private:
-	Camera* camera;
+	Handle<Camera> camera; // on another entity
 	bool useControls;
 	Vector2F initPos;
 	std::string initTag;
-	Transform* spawnPoint;
+	Handle<Transform> spawnPoint; // a separate entity this player spawns
 	Color lastColor;
 	std::string lastColorString = "";
 	float cooldown = 0.5f;

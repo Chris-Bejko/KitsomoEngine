@@ -31,11 +31,6 @@ bool CircleCollider::Init()
         radius = std::min(bounds.width, bounds.height) / 2.f;
     }
 
-    colliderVisual.setRadius(radius);
-    colliderVisual.setOrigin(radius, radius);
-    colliderVisual.setFillColor(sf::Color::Transparent);
-    colliderVisual.setOutlineColor(sf::Color(0, 255, 128, 255));
-    colliderVisual.setOutlineThickness(1.f);
     Field("radius", radius);
     return true;
 }
@@ -72,73 +67,3 @@ bool CircleCollider::Intersects(Collider &other)
     return false;
 }
 
-void CircleCollider::DrawDebug()
-{
-    colliderVisual.setPosition(GetCenter());
-    Engine::get().GetWindow().draw(colliderVisual);
-}
-
-void CircleCollider::draw()
-{
-    if (!Engine::get().isEngine)
-        return;
-    if (!editMode)
-        return;
-    DrawDebug();
-    UpdateEditMode();
-}
-
-void CircleCollider::update(float dt)
-{
-    if (editMode)
-    {
-        colliderVisual.setRadius(radius);
-        colliderVisual.setOrigin(radius, radius);
-    }
-}
-void CircleCollider::updateEngine(float dt)
-{
-    if (editMode)
-    {
-        colliderVisual.setRadius(radius);
-        colliderVisual.setOrigin(radius, radius);
-    }
-}
-void CircleCollider::UpdateEditMode()
-{
-    if (!editMode)
-        return;
-    if (ImGui::GetIO().WantCaptureMouse)
-        return;
-
-    auto mousePixel = sf::Mouse::getPosition(Engine::get().GetWindow());
-    auto mouseWorld = Engine::get().GetWindow().mapPixelToCoords(mousePixel);
-
-    sf::Vector2f center = GetCenter();
-    sf::Vector2f diff = mouseWorld - center;
-    float distToMouse = std::sqrt(diff.x * diff.x + diff.y * diff.y);
-
-    // Drag the edge to resize
-    bool nearEdge = std::abs(distToMouse - radius) < 8.f;
-
-    if (sf::Mouse::isButtonPressed(sf::Mouse::Right) && !draggingRadius)
-    {
-        if (nearEdge)
-        {
-            draggingRadius = true;
-            dragStartMouse = mouseWorld;
-            dragStartRadius = radius;
-        }
-    }
-
-    if (!sf::Mouse::isButtonPressed(sf::Mouse::Right))
-        draggingRadius = false;
-
-    if (draggingRadius)
-    {
-        sf::Vector2f d = mouseWorld - center;
-        radius = std::max(1.f, std::sqrt(d.x * d.x + d.y * d.y));
-        colliderVisual.setRadius(radius);
-        colliderVisual.setOrigin(radius, radius);
-    }
-}

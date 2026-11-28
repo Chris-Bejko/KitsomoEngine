@@ -1,218 +1,178 @@
 #pragma once
-#include "SerializedField.h"
-#include <regex>
+
 #include <sstream>
-#include <typeinfo>
+#include <string>
 #include <vector>
-#include "imgui.h"
-template <typename T>
-class ComponentVectorField : public SerializedField
+
+#include "Component.h"
+#include "Handle.h"
+#include "ReferenceLookup.h"
+#include "SerializedField.h"
+
+class Entity;
+std::string EntityGUIDOf(const Component *component); // defined in Entity.cpp
+
+// Non-template base, so one editor drawer handles every std::vector<T*>.
+class ComponentListField : public SerializedField
 {
-private:
-    std::vector<T *> *value;
-    std::string typeHint;
-    std::string serializedValue;
-
 public:
-    ComponentVectorField(const char *name, std::vector<T *> *value, const std::string &typeHint) : SerializedField(name), value(value), typeHint(typeHint)
-    {
-    }
+    using SerializedField::SerializedField;
 
-    std::string Serialize() const override;
+    const char *GetTypeName() const override { return "list<component>"; }
 
-    void Deserialize(const std::string &serialized) override;
-    void Resolve() override;
-
-    void Draw(const FieldDrawContext &context) override;
+    virtual size_t Size() const = 0;
+    virtual Component *Get(size_t i) const = 0;
+    virtual bool Set(size_t i, Component *component) = 0; // false if wrong type
+    virtual void Add() = 0;
+    virtual void Remove(size_t i) = 0;
+    virtual void Refresh() = 0;
+    virtual const std::string &GetTypeHint() const = 0;
 };
 
-
-template <typename T>
-void ComponentVectorField<T>::Draw(const FieldDrawContext &context)
+// std::vector<T*> or std::vector<Handle<T>> member (T derives from
+// Component; Element is T* or Handle<T>), stored as an array of
+// {"entity", "component"} GUID objects. Missing entries are dropped on load.
+template <typename T, typename Element = T *>
+class ComponentVectorField : public ComponentListField
 {
-    Resolve();
-
-    int removeIndex = -1;
-
-    for (size_t i = 0; i < value->size(); ++i)
+public:
+    ComponentVectorField(const char *name, std::vector<Element> *value, std::string typeHint)
+        : ComponentListField(name), value(value), typeHint(std::move(typeHint))
     {
-        std::string elementId = context.fieldId + "_" + std::to_string(i);
+    }
 
-        ImGui::PushID(elementId.c_str());
-
-        ImGui::Text("%d.", static_cast<int>(i + 1));
-        ImGui::SameLine();
-
-        std::string displayText = "Drop component here...";
-
-        T *component = (*value)[i];
-
-        if (component && component->entity)
+    json Serialize() const override
+    {
+        json out = json::array();
+        for (size_t i = 0; i < value->size(); ++i)
         {
-            std::string componentName = typeid(*component).name();
+            T *component = RawPointer((*value)[i]);
+            const Ref ref = component ? RefOf(component) : (i < refs.size() ? refs[i] : Ref{});
+            out.push_back(ReferenceLookup::ComponentRefToJson(ref.entity, ref.component));
+        }
+        return out;
+    }
 
-            componentName = std::regex_replace(componentName, std::regex("class "), "");
+    bool Deserialize(const json &input) override
+    {
+        std::vector<Ref> parsed;
 
-            displayText = componentName + " (" + component->entity->GetName() + ")";
+        if (input.is_array())
+        {
+            for (const json &element : input)
+            {
+                Ref ref;
+                if (!ReferenceLookup::ParseComponentRef(element, ref.entity, ref.component))
+                    return RejectValue(input, "an array of component references");
+                parsed.push_back(ref);
+            }
+        }
+        else if (input.is_string())
+        {
+            // Legacy v1: "entity|component;entity|component"
+            std::stringstream ss(input.get<std::string>());
+            std::string token;
+            while (std::getline(ss, token, ';'))
+            {
+                Ref ref;
+                if (!token.empty() && !ReferenceLookup::ParseComponentRef(json(token), ref.entity, ref.component))
+                    return RejectValue(input, "a legacy component reference list");
+                parsed.push_back(ref);
+            }
+        }
+        else if (!input.is_null())
+        {
+            return RejectValue(input, "an array of component references");
         }
 
-        ImGui::Button(displayText.c_str(), ImVec2(-40, 0));
+        refs = std::move(parsed);
+        value->assign(refs.size(), Element{});
+        return true;
+    }
 
-        if (ImGui::BeginDragDropTarget())
+    void Resolve() override
+    {
+        std::vector<Element> resolved;
+        std::vector<Ref> kept;
+        for (const Ref &ref : refs)
         {
-            if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("ENTITY"))
+            if (T *typed = dynamic_cast<T *>(ReferenceLookup::FindComponent(ref.entity, ref.component)))
             {
-                Entity *dropped = *(Entity **)payload->Data;
-
-                if (dropped)
-                {
-                    for (auto &comp : dropped->GetComponents())
-                    {
-                        std::string componentType = typeid(*comp).name();
-
-                        componentType = std::regex_replace(componentType, std::regex("class "), "");
-
-                        if (componentType == "Transform" || componentType == "EditorSprite")
-                            continue;
-
-                        if (typeHint.empty() || componentType == typeHint)
-                        {
-                            T *typed = dynamic_cast<T *>(comp.get());
-
-                            if (typed)
-                                (*value)[i] = typed;
-
-                            break;
-                        }
-                    }
-                }
+                resolved.push_back(Element(typed));
+                kept.push_back(ref);
             }
-
-            ImGui::EndDragDropTarget();
         }
-
-        ImGui::SameLine();
-
-        if (ImGui::Button("X"))
-            removeIndex = static_cast<int>(i);
-
-        ImGui::PopID();
+        *value = std::move(resolved);
+        refs = std::move(kept);
     }
 
-    if (removeIndex >= 0)
-        value->erase(value->begin() + removeIndex);
+    size_t Size() const override { return value->size(); }
+    Component *Get(size_t i) const override { return RawPointer((*value)[i]); }
 
-    if (ImGui::Button(("+ Add##" + context.fieldId).c_str(), ImVec2(-1, 0)))
+    bool Set(size_t i, Component *component) override
     {
-        value->push_back(nullptr);
-    }
-}
-
-template <typename T>
-void ComponentVectorField<T>::Deserialize(const std::string &serialized)
-{
-    serializedValue = serialized;
-    value->clear();
-}
-
-template <typename T>
-std::string ComponentVectorField<T>::Serialize() const
-{
-    std::string result;
-
-    for (size_t i = 0; i < value->size(); ++i)
-    {
-        if (i > 0)
-            result += ";";
-
-        if ((*value)[i] == nullptr)
-            continue;
-
-        result += (*value)[i]->entity->GetGUID() + "|" + (*value)[i]->GetGUID();
-    }
-
-    return result;
-}
-
-template <typename T>
-void ComponentVectorField<T>::Resolve()
-{
-    if (!value)
-        return;
-
-    value->clear();
-
-    if (serializedValue.empty())
-        return;
-
-    std::stringstream ss(serializedValue);
-    std::string token;
-
-    if (!Engine::get().GetManager())
-        return;
-
-    while (std::getline(ss, token, ';'))
-    {
-        if (token.empty() || token == "null")
-            continue;
-
-        auto pipe = token.find('|');
-
-        if (pipe == std::string::npos)
-            continue;
-
-        std::string entityGUID = token.substr(0, pipe);
-        std::string componentGUID = token.substr(pipe + 1);
-
-        auto checkEntity = [&](Entity *entity) -> bool {
-            if (!entity || entity->GetGUID() != entityGUID)
-                return false;
-
-            for (auto &component : entity->GetComponents())
-            {
-                if (component && component->GetGUID() == componentGUID)
-                {
-                    T *typed = dynamic_cast<T *>(component.get());
-                    if (typed)
-                    {
-                        value->push_back(typed);
-                        return true;
-                    }
-                }
-            }
-            for (auto &component : entity->GetUnvalidatedComponents())
-            {
-                if (component && component->GetGUID() == componentGUID)
-                {
-                    T *typed = dynamic_cast<T *>(component.get());
-                    if (typed)
-                    {
-                        value->push_back(typed);
-                        return true;
-                    }
-                }
-            }
+        SyncSize();
+        if (i >= value->size())
             return false;
-        };
+        T *typed = dynamic_cast<T *>(component);
+        if (component && !typed)
+            return false;
+        (*value)[i] = typed;
+        refs[i] = typed ? RefOf(typed) : Ref{};
+        return true;
+    }
 
-        bool found = false;
-        for (auto &entity : Engine::get().GetManager()->GetEntities())
+    void Add() override
+    {
+        value->push_back(Element{});
+        SyncSize();
+    }
+
+    void Remove(size_t i) override
+    {
+        SyncSize();
+        if (i >= value->size())
+            return;
+        value->erase(value->begin() + static_cast<std::ptrdiff_t>(i));
+        refs.erase(refs.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+
+    void Refresh() override
+    {
+        SyncSize();
+        for (size_t i = 0; i < value->size(); ++i)
         {
-            if (checkEntity(entity.get()))
+            T *component = RawPointer((*value)[i]);
+            if (component && !ReferenceLookup::IsLive(component))
             {
-                found = true;
-                break;
+                (*value)[i] = Element{};
+                component = nullptr;
             }
-        }
-        if (!found)
-        {
-            for (auto &entity : Engine::get().GetManager()->GetUnvalidatedEntities())
-            {
-                if (checkEntity(entity.get()))
-                {
-                    break;
-                }
-            }
+
+            if (component)
+                refs[i] = RefOf(component);
+            else if (!refs[i].component.empty())
+                (*value)[i] = Element(dynamic_cast<T *>(ReferenceLookup::FindComponent(refs[i].entity, refs[i].component)));
         }
     }
-}
+
+    const std::string &GetTypeHint() const override { return typeHint; }
+
+private:
+    struct Ref
+    {
+        std::string entity;
+        std::string component;
+    };
+
+    static Ref RefOf(const T *component)
+    {
+        return {EntityGUIDOf(component), component->GetGUID()};
+    }
+
+    void SyncSize() { refs.resize(value->size()); }
+
+    std::vector<Element> *value;
+    std::string typeHint;
+    std::vector<Ref> refs; // parallel to *value
+};

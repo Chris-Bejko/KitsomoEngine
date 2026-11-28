@@ -1,130 +1,117 @@
 #pragma once
 
+#include <sstream>
+#include <string>
+#include <type_traits>
+
 #include "SerializedField.h"
 #include "Vector2.h"
-#include <sstream>
-#include <type_traits>
-#include <string>
 
+// Vector2/3/4 of int or float, stored as a JSON array: [x, y] / [x, y, z].
 template <typename T, typename Derived>
 class MathVectorField : public SerializedField
 {
-private:
-    VectorBase<T, Derived> *value;
-
 public:
-    MathVectorField(const char *name, VectorBase<T, Derived> *value) : SerializedField(name), value(value)
+    static constexpr size_t Size = Derived::Size;
+    using Element = T;
+
+    MathVectorField(const char *name, VectorBase<T, Derived> *value) : SerializedField(name), value(value) {}
+
+    // e.g. "vec2f", "vec3i"
+    const char *GetTypeName() const override { return TypeNameFor(); }
+
+    json Serialize() const override
     {
+        json out = json::array();
+        const T *data = Data();
+        for (size_t i = 0; i < Size; ++i)
+            out.push_back(WriteElement(data[i]));
+        return out;
     }
-    void Draw(const FieldDrawContext &context) override;
 
-    std::string Serialize() override;
+    bool Deserialize(const json &input) override
+    {
+        T parsed[Size]{};
 
-    void Deserialize(const std::string &serialized) override;
+        if (input.is_array())
+        {
+            if (input.size() != Size)
+                return RejectValue(input, ExpectedText());
+            for (size_t i = 0; i < Size; ++i)
+            {
+                if (!ReadElement(input[i], parsed[i]))
+                    return RejectValue(input, ExpectedText());
+            }
+        }
+        else if (input.is_string())
+        {
+            // Legacy v1: "x|y"
+            std::stringstream ss(input.get<std::string>());
+            std::string token;
+            size_t count = 0;
+            while (std::getline(ss, token, '|'))
+            {
+                if (count >= Size || !ReadElement(json(token), parsed[count]))
+                    return RejectValue(input, ExpectedText());
+                ++count;
+            }
+            if (count != Size)
+                return RejectValue(input, ExpectedText());
+        }
+        else
+        {
+            return RejectValue(input, ExpectedText());
+        }
+
+        T *data = Data();
+        for (size_t i = 0; i < Size; ++i)
+            data[i] = parsed[i];
+        return true;
+    }
+
+    T *Data() { return reinterpret_cast<T *>(value); }
+    const T *Data() const { return reinterpret_cast<const T *>(value); }
+
+private:
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, float>,
+                  "MathVectorField supports int and float vectors");
+
+    static bool ReadElement(const json &v, T &out)
+    {
+        if constexpr (std::is_same_v<T, int>)
+            return FieldJson::ReadInt(v, out);
+        else
+            return FieldJson::ReadFloat(v, out);
+    }
+
+    static json WriteElement(T v)
+    {
+        if constexpr (std::is_same_v<T, float>)
+            return FieldJson::FromFloat(v);
+        else
+            return v;
+    }
+
+    static const char *TypeNameFor()
+    {
+        constexpr bool isFloat = std::is_same_v<T, float>;
+        if constexpr (Size == 2)
+            return isFloat ? "vec2f" : "vec2i";
+        else if constexpr (Size == 3)
+            return isFloat ? "vec3f" : "vec3i";
+        else
+            return isFloat ? "vec4f" : "vec4i";
+    }
+
+    static const char *ExpectedText()
+    {
+        if constexpr (Size == 2)
+            return "an array of 2 numbers";
+        else if constexpr (Size == 3)
+            return "an array of 3 numbers";
+        else
+            return "an array of 4 numbers";
+    }
+
+    VectorBase<T, Derived> *value;
 };
-
-template <typename T, typename Derived>
-std::string MathVectorField<T, Derived>::Serialize()
-{
-    const T *data =
-        reinterpret_cast<const T *>(value);
-
-    std::string result;
-
-    for (size_t i = 0; i < Derived::Size; ++i)
-    {
-        if (i > 0)
-            result += "|";
-
-        result += std::to_string(data[i]);
-    }
-
-    return result;
-}
-
-template <typename T, typename Derived>
-void MathVectorField<T, Derived>::Deserialize(
-    const std::string &serialized)
-{
-    T *data =
-        reinterpret_cast<T *>(value);
-
-    std::stringstream ss(serialized);
-    std::string token;
-
-    size_t index = 0;
-
-    while (std::getline(ss, token, '|') &&
-           index < Derived::Size)
-    {
-        try
-        {
-            if constexpr (std::is_integral_v<T>)
-                data[index] = static_cast<T>(std::stoi(token));
-            else
-                data[index] = static_cast<T>(std::stof(token));
-
-            ++index;
-        }
-        catch (...)
-        {
-            LOG_WARNING(
-                "Failed to deserialize vector value: ",
-                token.c_str());
-        }
-    }
-}
-
-template <typename T, typename Derived>
-void MathVectorField<T, Derived>::Draw(
-    const FieldDrawContext &context)
-{
-    T *data = reinterpret_cast<T *>(value);
-
-    if constexpr (std::is_same_v<T, int>)
-    {
-        switch (Derived::Size)
-        {
-        case 2:
-            ImGui::InputInt2(
-                context.fieldId.c_str(),
-                data);
-            break;
-
-        case 3:
-            ImGui::InputInt3(
-                context.fieldId.c_str(),
-                data);
-            break;
-
-        case 4:
-            ImGui::InputInt4(
-                context.fieldId.c_str(),
-                data);
-            break;
-        }
-    }
-    else if constexpr (std::is_same_v<T, float>)
-    {
-        switch (Derived::Size)
-        {
-        case 2:
-            ImGui::InputFloat2(
-                context.fieldId.c_str(),
-                data);
-            break;
-
-        case 3:
-            ImGui::InputFloat3(
-                context.fieldId.c_str(),
-                data);
-            break;
-
-        case 4:
-            ImGui::InputFloat4(
-                context.fieldId.c_str(),
-                data);
-            break;
-        }
-    }
-}
