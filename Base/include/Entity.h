@@ -193,6 +193,8 @@ public:
 
 	void OnTriggerExit(Collider &other);
 
+	void OnCollisionStay(Collider &other);
+
 	void OnCollisionExit(Collider &other);
 
 	std::string GetName();

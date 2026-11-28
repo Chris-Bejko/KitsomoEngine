@@ -11,8 +11,10 @@
 #include "Vector2.h"
 #include "GUIDRemap.h"
 #include "FixedTimestep.h"
+#include "BroadphaseGrid.h"
 
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -628,6 +630,68 @@ namespace
         CHECK(testName, NearlyEqual(timestep.GetStep(), step));
     }
 
+    // Reference answer: every overlapping pair, brute force.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> BruteForcePairs(const std::vector<BroadphaseBox>& boxes)
+    {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> result;
+        for (std::uint32_t i = 0; i < boxes.size(); ++i)
+            for (std::uint32_t j = i + 1; j < boxes.size(); ++j)
+                if (BroadphaseGrid::Overlap(boxes[i], boxes[j]))
+                    result.emplace_back(i, j);
+        return result;
+    }
+
+    void BroadphaseFindsOverlapsOnce()
+    {
+        const char* testName = "Broadphase.FindsOverlapsOnceAndSkipsFarBoxes";
+        BroadphaseGrid grid(10.f);
+
+        const std::vector<BroadphaseBox> boxes = {
+            {0, 0, 5, 5},        // 0: overlaps 1
+            {4, 4, 8, 8},        // 1
+            {100, 100, 105, 105},// 2: far away, overlaps nothing
+            {-25, -5, 25, 5},    // 3: spans 12 cells; overlaps 0, 1 and 4
+            {5, 0, 9, 3},        // 4: only touches 0's edge (no overlap), below 1; overlaps 3
+        };
+
+        const auto& pairs = grid.FindPairs(boxes);
+        CHECK(testName, pairs == BruteForcePairs(boxes));
+
+        // No pair involves the far box.
+        for (const auto& [i, j] : pairs)
+            CHECK(testName, i != 2 && j != 2);
+    }
+
+    void BroadphaseMatchesBruteForce()
+    {
+        const char* testName = "Broadphase.MatchesBruteForceIncludingLargeAndInvalidBoxes";
+        BroadphaseGrid grid(16.f);
+
+        // Deterministic pseudo-random scene, including negative coordinates.
+        std::vector<BroadphaseBox> boxes;
+        unsigned state = 12345u;
+        auto next = [&state] { state = state * 1103515245u + 12345u; return (state >> 8) % 1000; };
+        for (int i = 0; i < 300; ++i)
+        {
+            const float x = static_cast<float>(next()) - 500.f;
+            const float y = static_cast<float>(next()) - 500.f;
+            const float w = 1.f + static_cast<float>(next() % 40);
+            const float h = 1.f + static_cast<float>(next() % 40);
+            boxes.push_back({x, y, x + w, y + h});
+        }
+        boxes.push_back({-600, -600, 600, 600}); // huge: goes in the "large" list
+        boxes.push_back({-600, 0, 600, 1});      // also large
+
+        CHECK(testName, grid.FindPairs(boxes) == BruteForcePairs(boxes));
+
+        // Invalid boxes are ignored rather than poisoning the grid.
+        std::vector<BroadphaseBox> withInvalid = {{0, 0, 2, 2}, {1, 1, 3, 3}, {5, 5, 1, 1},
+                                                  {0, 0, std::numeric_limits<float>::infinity(), 1}};
+        const auto& filtered = grid.FindPairs(withInvalid);
+        CHECK(testName, filtered.size() == 1);
+        CHECK(testName, filtered.size() == 1 && filtered[0] == std::make_pair(0u, 1u));
+    }
+
     struct TestCase
     {
         const char* name;
@@ -656,6 +720,8 @@ namespace
         {"Prefab.InstancesGetUniqueGuidsAndInternalRefs", PrefabInstancesGetUniqueGuids},
         {"Timestep.RunsStepsIndependentOfFrameRate", FixedTimestepRunsStepsIndependentOfFrameRate},
         {"Timestep.CapsStepsAndDropsBacklog", FixedTimestepCapsStepsAndDropsBacklog},
+        {"Broadphase.FindsOverlapsOnceAndSkipsFarBoxes", BroadphaseFindsOverlapsOnce},
+        {"Broadphase.MatchesBruteForceIncludingLargeAndInvalidBoxes", BroadphaseMatchesBruteForce},
     };
 
     bool RunTest(const TestCase& testCase)

@@ -1,5 +1,16 @@
 #include "Collider.h"
 #include "imgui.h"
+#include "CollisionSystem.h"
+
+Collider::Collider()
+    : colliderID(CollisionSystem::get().RegisterCollider(this))
+{
+}
+
+Collider::~Collider()
+{
+    CollisionSystem::get().UnregisterCollider(colliderID);
+}
 
 void Collider::DrawEditorButton()
 {

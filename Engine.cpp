@@ -1107,7 +1107,6 @@ void Engine::ProcessDestroyQueue()
 		if (!e)
 			continue;
 
-		manager->RemoveCollisionPairsForEntity(e);
 
 		Entity *parent = e->GetParent();
 		if (parent)

@@ -166,6 +166,7 @@ if(BUILD_TESTING)
         Serialization/include/
         Systems/include/
         Tools/include/
+        Collision/
     )
 
     function(add_engine_unit_test test_name)
@@ -193,6 +194,8 @@ if(BUILD_TESTING)
     add_engine_unit_test(Prefab.InstancesGetUniqueGuidsAndInternalRefs)
     add_engine_unit_test(Timestep.RunsStepsIndependentOfFrameRate)
     add_engine_unit_test(Timestep.CapsStepsAndDropsBacklog)
+    add_engine_unit_test(Broadphase.FindsOverlapsOnceAndSkipsFarBoxes)
+    add_engine_unit_test(Broadphase.MatchesBruteForceIncludingLargeAndInvalidBoxes)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)

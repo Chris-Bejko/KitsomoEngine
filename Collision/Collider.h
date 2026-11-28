@@ -3,6 +3,7 @@
 #include "Serialization.h"
 #include "SFML/Graphics.hpp"
 #include <string>
+#include <cstdint>
 #include "SerializableScript.h"
 
 enum class ColliderType
@@ -15,8 +16,15 @@ enum class ColliderType
 class Collider : public SerializableScript
 {
 public:
-    Collider() = default;
-    virtual ~Collider() = default;
+    // Registers with / unregisters from the CollisionSystem, which tracks
+    // contacts by this ID so it never touches a destroyed collider.
+    Collider();
+    virtual ~Collider();
+
+    Collider(const Collider &) = delete;
+    Collider &operator=(const Collider &) = delete;
+
+    std::uint32_t GetColliderID() const { return colliderID; }
 
     bool Init() override
     {
@@ -44,6 +52,7 @@ public:
     void OnTriggerEnter(Collider &other) override {}
     void OnTriggerExit(Collider &other) override {}
     void OnTriggerStay(Collider &other) override {}
+    void OnCollisionStay(Collider &other) override {}
     bool IsInEditMode() { return editMode; }
 
 protected:
@@ -51,4 +60,7 @@ protected:
     bool isTrigger = false;
     bool isEditMode = false;
     std::vector<SerializableVariable> serializables;
+
+private:
+    std::uint32_t colliderID = 0;
 };

@@ -34,16 +34,12 @@ public:
 
 	std::size_t GetTotalEntities();
 
-	std::vector<std::vector<std::string>> GetActiveCollisions();
 
-	void AddColliders(std::vector<std::string> &Colliders);
 
-	void RemoveActiveCollision(std::vector<std::string> it);
 
 	void ClearInspector();
 
 	void DestroyAllEntities();
-	void RemoveCollisionPairsForEntity(Entity *e);
 
 	bool IsInColliderEditMode();
 	bool cmp(std::pair<Entity *, int> &a,
@@ -63,19 +59,16 @@ public:
 	void ClearAllEntities();
 	void NotifyAllDestroy();
 private:
-	// Drop the manager's raw-pointer references (selection, drag hover,
-	// collision pairs) to an entity about to be deleted.
+	// Drop the manager's raw-pointer references (selection, drag hover)
+	// to an entity about to be deleted.
 	void ForgetEntity(Entity *e);
 	void ForgetAll();
 
-	// Track active collision pairs to ensure OnTriggerEnter/Stay/Exit called correctly
-	std::set<std::pair<Collider *, Collider *>> activeCollisionPairs;
 
 private:
 	std::vector<std::unique_ptr<Entity>> entities;
 	std::vector<std::unique_ptr<Entity>> to_add;
 
-	std::vector<std::vector<std::string>> activeCollisions;
 	Entity *selectedEntity = nullptr;
 	Entity *dragHoveredEntity = nullptr;
 };

@@ -119,21 +119,6 @@ size_t EntityManager::GetTotalEntities()
 	return entities.size();
 }
 
-std::vector<std::vector<std::string>> EntityManager::GetActiveCollisions()
-{
-	return activeCollisions;
-}
-
-void EntityManager::AddColliders(std::vector<std::string> &Colliders)
-{
-	activeCollisions.push_back(Colliders);
-}
-
-void EntityManager::RemoveActiveCollision(std::vector<std::string> it)
-{
-	activeCollisions.erase(std::remove(activeCollisions.begin(), activeCollisions.end(), it), activeCollisions.end());
-}
-
 void EntityManager::SetSelectedEntity(Entity *entity)
 {
 	selectedEntity = entity;
@@ -169,14 +154,14 @@ void EntityManager::ForgetEntity(Entity *e)
 		SetSelectedEntity(nullptr);
 	if (dragHoveredEntity == e)
 		dragHoveredEntity = nullptr;
-	RemoveCollisionPairsForEntity(e);
+	// Collision contacts need no cleanup: colliders unregister themselves.
 }
 
 void EntityManager::ForgetAll()
 {
 	SetSelectedEntity(nullptr);
 	dragHoveredEntity = nullptr;
-	activeCollisionPairs.clear();
+	CollisionSystem::get().ClearContacts();
 }
 
 void EntityManager::ClearAllEntities()
@@ -213,155 +198,7 @@ void EntityManager::Collisions()
 	if (Engine::get().isEngine)
 		return;
 
-	// Track which pairs collided this frame
-	std::set<std::pair<Collider *, Collider *>> collidingThisFrame;
-
-	// Check all collisions
-	for (size_t i = 0; i < entities.size(); ++i)
-	{
-		Entity *entity = entities[i].get();
-		if (!entity || entity->IsPendingDestroy() || !entity->IsActiveInHierarchy())
-			continue;
-
-		Collider *coll1 = entity->GetComponentOfType<Collider>();
-		if (!coll1)
-			continue;
-
-		for (size_t j = 0; j < entities.size(); ++j)
-		{
-			if (i == j)
-				continue;
-
-			Entity *other = entities[j].get();
-			if (!other || other->IsPendingDestroy() || !other->IsActiveInHierarchy())
-				continue;
-
-			if (entity->GetGUID() == other->GetGUID())
-				continue;
-
-			Collider *coll2 = other->GetComponentOfType<Collider>();
-			if (!coll2)
-				continue;
-
-			// Only process each pair once (in one direction)
-			if (collidingThisFrame.count({coll1, coll2}) || collidingThisFrame.count({coll2, coll1}))
-				continue;
-
-			bool hit = CollisionSystem::get().CheckCollision(coll1, coll2);
-
-			if (hit)
-			{
-				// Mark as colliding this frame
-				collidingThisFrame.insert({coll1, coll2});
-
-				// Check if this pair was already active last frame
-				bool wasActive = activeCollisionPairs.count({coll1, coll2}) || activeCollisionPairs.count({coll2, coll1});
-
-				if (wasActive)
-				{
-					// Collision continues - call OnTriggerStay
-					LOG_DEBUG("OnTriggerStay - collision continuous");
-					if (!coll1->entity->IsPendingDestroy() && !coll2->entity->IsPendingDestroy())
-					{
-						coll1->entity->OnTriggerStay(*coll2);
-					}
-					if (!coll2->entity->IsPendingDestroy() && !coll1->entity->IsPendingDestroy())
-					{
-						coll2->entity->OnTriggerStay(*coll1);
-					}
-				}
-				else
-				{
-					// New collision - call OnTriggerEnter/OnCollision (first time)
-					LOG_DEBUG("OnTriggerEnter - collision started");
-					activeCollisionPairs.insert({coll1, coll2});
-
-					if (!coll1->entity->IsPendingDestroy() && !coll2->entity->IsPendingDestroy())
-					{
-						if (coll1->IsTrigger())
-							coll1->entity->OnTriggerEnter(*coll2);
-						else
-							coll1->entity->OnCollisionEnter(*coll2);
-					}
-
-					if (!coll2->entity->IsPendingDestroy() && !coll1->entity->IsPendingDestroy())
-					{
-						if (coll2->IsTrigger())
-							coll2->entity->OnTriggerEnter(*coll1);
-						else
-							coll2->entity->OnCollisionEnter(*coll1);
-					}
-				}
-
-				// Physics collision resolution runs every overlapping frame,
-				// not just on enter, so resting contacts don't sink.
-				if (!coll1->entity->IsPendingDestroy() && !coll2->entity->IsPendingDestroy() && !coll1->IsTrigger() && !coll2->IsTrigger())
-					CollisionSystem::get().ResolveCollision(coll1, coll2);
-			}
-		}
-	}
-
-	// Check for collisions that ended (were active last frame but not this frame)
-	std::set<std::pair<Collider *, Collider *>> toRemove;
-	for (auto &pair : activeCollisionPairs)
-	{
-		if (!collidingThisFrame.count(pair) && !collidingThisFrame.count({pair.second, pair.first}))
-		{
-			// This collision ended
-			Collider *coll1 = pair.first;
-			Collider *coll2 = pair.second;
-
-			LOG_DEBUG("OnTriggerExit - collision ended");
-			if (!coll1 || !coll2 || !coll1->entity || !coll2->entity)
-			{
-				toRemove.insert(pair);
-				continue;
-			}
-
-			if (coll1->entity->IsPendingDestroy() || coll2->entity->IsPendingDestroy() ||
-				!coll1->entity->IsActiveInHierarchy() || !coll2->entity->IsActiveInHierarchy())
-			{
-				toRemove.insert(pair);
-				continue;
-			}
-
-			if (coll1->IsTrigger())
-				coll1->entity->OnTriggerExit(*coll2);
-			else
-				coll1->entity->OnCollisionExit(*coll2);
-
-			if (!coll2->entity->IsPendingDestroy())
-			{
-				if (coll2->IsTrigger())
-					coll2->entity->OnTriggerExit(*coll1);
-				else
-					coll2->entity->OnCollisionExit(*coll1);
-			}
-
-			toRemove.insert(pair);
-		}
-	}
-
-	// Remove ended collisions
-	for (auto &pair : toRemove)
-	{
-		activeCollisionPairs.erase(pair);
-	}
-}
-
-void EntityManager::RemoveCollisionPairsForEntity(Entity *e)
-{
-	std::set<std::pair<Collider *, Collider *>> toRemove;
-	for (auto &pair : activeCollisionPairs)
-	{
-		if (!pair.first || !pair.second || !pair.first->entity || !pair.second->entity ||
-			pair.first->entity == e || pair.second->entity == e)
-		{
-			toRemove.insert(pair);
-		}
-	}
-	for (auto &pair : toRemove)
-		activeCollisionPairs.erase(pair);
+	CollisionSystem::get().Step(entities);
 }
 void EntityManager::refresh()
 {

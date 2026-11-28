@@ -253,6 +253,12 @@ void Entity::OnTriggerExit(Collider &other)
 	ForEachComponent(components, [&](Component &c) { c.OnTriggerExit(other); });
 }
 
+void Entity::OnCollisionStay(Collider &other)
+{
+	ValidateAddedComponents();
+	ForEachComponent(components, [&](Component &c) { c.OnCollisionStay(other); });
+}
+
 void Entity::OnCollisionExit(Collider &other)
 {
 	ValidateAddedComponents();
@@ -296,11 +302,6 @@ void Entity::RemoveComponent(Component *comp)
 		return;
 
 	comp->OnDestroy();
-
-	// The collision system keys active pairs by Collider*; drop them before
-	// the collider is freed.
-	if (dynamic_cast<Collider *>(comp) && Engine::get().GetManager())
-		Engine::get().GetManager()->RemoveCollisionPairsForEntity(this);
 
 	const std::type_index type(typeid(*comp));
 	const ComponentID id = ComponentTypeRegistry::get().GetIDByType(type);
