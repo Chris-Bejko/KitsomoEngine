@@ -28,6 +28,28 @@ namespace
         relative = path.lexically_relative(folder);
         return !relative.empty() && *relative.begin() != "..";
     }
+
+    // Scenes and prefabs saved on Windows can hold "Assets\a.png" or
+    // "C:\...\Assets\a.png". On other platforms a backslash is not a
+    // separator and a drive letter does not make a path absolute, so read
+    // both the Windows way: the drive letter becomes the root.
+    std::filesystem::path ParseStoredPath(const std::string &anyPath, bool &foreignAbsolute)
+    {
+        foreignAbsolute = false;
+#ifdef _WIN32
+        return std::filesystem::path(anyPath);
+#else
+        std::string portable = anyPath;
+        std::replace(portable.begin(), portable.end(), '\\', '/');
+        if (portable.size() >= 3 && std::isalpha(static_cast<unsigned char>(portable[0])) && portable[1] == ':' &&
+            portable[2] == '/')
+        {
+            foreignAbsolute = true;
+            portable.erase(0, 2);
+        }
+        return std::filesystem::path(portable);
+#endif
+    }
 }
 
 void AssetReference::SetProjectRoot(const std::filesystem::path &root)
@@ -45,7 +67,8 @@ std::string AssetReference::ToStoredPath(const std::string &anyPath)
     if (anyPath.empty())
         return {};
 
-    const std::filesystem::path path = std::filesystem::path(anyPath).lexically_normal();
+    bool foreignAbsolute = false;
+    const std::filesystem::path path = ParseStoredPath(anyPath, foreignAbsolute).lexically_normal();
     if (!path.is_absolute())
         return path.generic_string();
 
@@ -72,7 +95,10 @@ std::string AssetReference::ToStoredPath(const std::string &anyPath)
         if (!projectRoot.empty() && std::filesystem::exists(projectRoot / candidate, ec))
             return candidate.generic_string();
     }
-    return fallback.empty() ? path.string() : fallback;
+    if (!fallback.empty())
+        return fallback;
+    // A path from another OS that we can't make portable: keep it as written.
+    return foreignAbsolute ? anyPath : path.string();
 }
 
 std::filesystem::path AssetReference::ResolvePath(

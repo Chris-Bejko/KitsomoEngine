@@ -6,6 +6,7 @@
 #include <fstream>
 #include <chrono>
 #include <ctime>
+#include <cstdlib>
 #include <functional>
 #include <mutex>
 #ifdef _WIN32
@@ -65,12 +66,17 @@ private:
 
     static bool TraceFromEnvironment()
     {
+#ifdef _WIN32
         char *value = nullptr;
         size_t length = 0;
         const bool set = _dupenv_s(&value, &length, "KITSOMO_TRACE") == 0 && value != nullptr && value[0] != '\0' &&
                          value[0] != '0';
         free(value);
         return set;
+#else
+        const char *value = std::getenv("KITSOMO_TRACE");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+#endif
     }
 
     std::string GetPrefix(LogLevel level)
@@ -92,7 +98,11 @@ private:
         std::time_t t = std::chrono::system_clock::to_time_t(now);
         char buf[20];
         struct tm timeInfo;
+#ifdef _WIN32
         localtime_s(&timeInfo, &t);
+#else
+        localtime_r(&t, &timeInfo);
+#endif
         strftime(buf, sizeof(buf), "%H:%M:%S", &timeInfo);
         return std::string(buf);
     }
