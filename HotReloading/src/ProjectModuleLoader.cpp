@@ -1,7 +1,5 @@
 #include "ProjectModuleLoader.h"
 
-#include <Windows.h>
-
 #include <filesystem>
 #include <string>
 
@@ -10,11 +8,14 @@
 #include "ScriptCompiler.h"
 #include "Logger.h"
 #include "Engine.h"
-#include <Windows.h>
+#include "SharedLibrary.h"
 
 namespace
 {
     ProjectModuleLoader *g_activeModuleLoader = nullptr;
+
+    // GameScripts.dll / libGameScripts.so
+    const std::string kModuleFileName = SharedLibrary::FileName("GameScripts");
 
     void RegisterProjectComponentFromModule(const char *name, bool allowsMultiple, ComponentAddDefaultFn addDefault, ComponentApplySerializedFn factory)
     {
@@ -90,48 +91,48 @@ bool ProjectModuleLoader::LoadCompiledProjectModule(const std::filesystem::path 
     // An exported game keeps GameScripts.dll next to the executable; a project
     // has it in build/<configuration> (this engine DLL's configuration, since
     // the two must match).
-#ifdef _DEBUG
+    // (MSVC defines _DEBUG in Debug builds; GCC/Clang only define NDEBUG in
+    // Release ones.)
+#if defined(_DEBUG) || (!defined(_MSC_VER) && !defined(NDEBUG))
     const char *configuration = "Debug";
 #else
     const char *configuration = "Release";
 #endif
-    std::filesystem::path sourceDll = projectRoot / "GameScripts.dll";
+    std::filesystem::path sourceDll = projectRoot / kModuleFileName;
     if (!std::filesystem::exists(sourceDll))
-        sourceDll = projectRoot / "build" / configuration / "GameScripts.dll";
+        sourceDll = projectRoot / "build" / configuration / kModuleFileName;
 
     LOG_TRACE("DLL 2: DLL path = ", sourceDll.string().c_str());
 
     if (!std::filesystem::exists(sourceDll))
     {
-        LOG_ERROR("DLL 3: GameScripts.dll not found next to the game or in build/", configuration);
+        LOG_ERROR("DLL 3: ", kModuleFileName, " not found next to the game or in build/", configuration);
 
         return false;
     }
 
-    LOG_TRACE("DLL 4: Calling LoadLibrary");
+    LOG_TRACE("DLL 4: Loading library");
 
-    HMODULE loadedModule = LoadLibraryA(sourceDll.string().c_str());
+    std::string loadError;
+    SharedLibrary::Handle loadedModule = SharedLibrary::Open(sourceDll, loadError);
 
     if (loadedModule == nullptr)
     {
-        const DWORD error = GetLastError();
-
-        LOG_ERROR("DLL 5: LoadLibrary FAILED. Error = ", std::to_string(error).c_str());
+        LOG_ERROR("DLL 5: Loading the library FAILED: ", loadError);
 
         return false;
     }
 
-    LOG_TRACE("DLL 6: LoadLibrary SUCCESS");
+    LOG_TRACE("DLL 6: Library loaded");
 
-    auto registerFn = reinterpret_cast<RegisterProjectComponentsExport>(GetProcAddress(loadedModule, "RegisterProjectComponents"));
+    auto registerFn = reinterpret_cast<RegisterProjectComponentsExport>(
+        SharedLibrary::Symbol(loadedModule, "RegisterProjectComponents", loadError));
 
     if (registerFn == nullptr)
     {
-        const DWORD error = GetLastError();
+        LOG_ERROR("DLL 7: RegisterProjectComponents NOT FOUND: ", loadError);
 
-        LOG_ERROR("DLL 7: RegisterProjectComponents NOT FOUND. Error = ", std::to_string(error).c_str());
-
-        FreeLibrary(loadedModule);
+        SharedLibrary::Close(loadedModule);
 
         return false;
     }
@@ -182,7 +183,7 @@ bool ProjectModuleLoader::RebuildProjectModule(const std::filesystem::path &proj
     // --------------------------------------------------------
     // Destroy objects created by the old DLL
     //
-    // This MUST happen before FreeLibrary().
+    // This MUST happen before the old module is unloaded.
     // --------------------------------------------------------
 
     Engine::get().PrepareForProjectModuleUnload();
@@ -228,7 +229,7 @@ bool ProjectModuleLoader::RebuildProjectModule(const std::filesystem::path &proj
 
 bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projectRoot)
 {
-    const std::filesystem::path sourceDll = projectRoot / "build" / "Debug" / "GameScripts.dll";
+    const std::filesystem::path sourceDll = projectRoot / "build" / "Debug" / kModuleFileName;
 
     // --------------------------------------------------------
     // Verify source DLL
@@ -264,7 +265,10 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
 
     ++loadGeneration;
 
-    const std::filesystem::path liveDll = liveDirectory / ("GameScripts_live_" + std::to_string(loadGeneration) + ".dll");
+    // A new file name every time: Windows keeps the loaded file locked, and
+    // dlopen returns the already-loaded module for a path it has seen.
+    const std::filesystem::path liveDll = liveDirectory / ("GameScripts_live_" + std::to_string(loadGeneration) +
+                                                           std::filesystem::path(kModuleFileName).extension().string());
 
     // --------------------------------------------------------
     // Copy compiled DLL
@@ -285,11 +289,12 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
     // Load DLL
     // --------------------------------------------------------
 
-    HMODULE loadedModule = LoadLibraryA(liveDll.string().c_str());
+    std::string loadError;
+    SharedLibrary::Handle loadedModule = SharedLibrary::Open(liveDll, loadError);
 
     if (loadedModule == nullptr)
     {
-        LOG_ERROR("Failed to load project module: ", liveDll.string().c_str());
+        LOG_ERROR("Failed to load project module ", liveDll.string().c_str(), ": ", loadError);
 
         std::filesystem::remove(liveDll, error);
 
@@ -300,13 +305,14 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
     // Find registration function
     // --------------------------------------------------------
 
-    auto registerFn = reinterpret_cast<RegisterProjectComponentsExport>(GetProcAddress(loadedModule, "RegisterProjectComponents"));
+    auto registerFn = reinterpret_cast<RegisterProjectComponentsExport>(
+        SharedLibrary::Symbol(loadedModule, "RegisterProjectComponents", loadError));
 
     if (registerFn == nullptr)
     {
-        LOG_ERROR("RegisterProjectComponents export not found in project module");
+        LOG_ERROR("RegisterProjectComponents export not found in project module: ", loadError);
 
-        FreeLibrary(loadedModule);
+        SharedLibrary::Close(loadedModule);
 
         std::filesystem::remove(liveDll, error);
 
@@ -319,7 +325,7 @@ bool ProjectModuleLoader::LoadCompiledModule(const std::filesystem::path &projec
 
     moduleHandle = loadedModule;
 
-    // This IS a GameScripts_live_N.dll file.
+    // This IS a GameScripts_live_N file.
     // UnloadProjectModule() is therefore allowed to delete it.
     loadedDllPath = liveDll;
 
@@ -369,11 +375,11 @@ void ProjectModuleLoader::UnloadProjectModule()
     if (moduleHandle != nullptr)
     {
         // The registry's type_index keys point at type_info objects that live
-        // inside the DLL. Hashing/comparing them after FreeLibrary reads unmapped
+        // inside the DLL. Hashing/comparing them after unloading it reads unmapped
         // memory, so they must be removed while the DLL is still loaded.
         ComponentTypeRegistry::get().UnregisterAllProjectTypes();
 
-        FreeLibrary(reinterpret_cast<HMODULE>(moduleHandle));
+        SharedLibrary::Close(moduleHandle);
 
         moduleHandle = nullptr;
     }

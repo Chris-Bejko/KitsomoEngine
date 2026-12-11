@@ -40,13 +40,14 @@ def generate_registry(scripts):
     lines.append("// AUTO-GENERATED - DO NOT EDIT")
     lines.append('#include "HotReloading/include/ProjectComponentRegistration.h"')
     lines.append('#include "HotReloading/include/ProjectModuleAPI.h"')
+    lines.append('#include "HotReloading/include/SharedLibrary.h"')
     lines.append("")
 
     for script in scripts:
         lines.append(f'#include "{script["header"]}"')
 
     lines.append("")
-    lines.append('extern "C" __declspec(dllexport) void RegisterProjectComponents(RegisterProjectComponentFn registerFn)')
+    lines.append('KITSOMO_MODULE_EXPORT void RegisterProjectComponents(RegisterProjectComponentFn registerFn)')
     lines.append("{")
     for script in scripts:
         lines.append(f'    RegisterProjectComponent<{script["name"]}>(registerFn, "{script["name"]}");')
