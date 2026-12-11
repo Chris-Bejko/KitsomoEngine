@@ -78,13 +78,10 @@ def generate_cmake(scripts):
     lines.append('get_filename_component(PROJECT_ROOT "${PROJECT_ROOT}" ABSOLUTE)')
     lines.append("")
 
-    lines.append(
-        "add_compile_definitions("
-        "NOMINMAX "
-        "WIN32_LEAN_AND_MEAN "
-        "ECS_PROJECT_MODULE_BUILD"
-        ")"
-    )
+    lines.append("add_compile_definitions(ECS_PROJECT_MODULE_BUILD)")
+    lines.append("if(WIN32)")
+    lines.append("    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)")
+    lines.append("endif()")
     lines.append("")
 
     # ------------------------------------------------------------
@@ -155,13 +152,16 @@ def generate_cmake(scripts):
     # SFML - Dynamic
     # ------------------------------------------------------------
 
-    lines.append("set(SFML_STATIC_LIBRARIES FALSE)")
-    lines.append('set(SFML_DIR "${ENGINE_ROOT}/lib/cmake/SFML")')
-
+    # Windows: the bundled MSVC SFML in lib/. Elsewhere the engine build
+    # puts the SFML it builds next to the engine library, in build/<Config>.
+    lines.append("if(WIN32)")
+    lines.append("    set(SFML_STATIC_LIBRARIES FALSE)")
+    lines.append('    set(SFML_DIR "${ENGINE_ROOT}/lib/cmake/SFML")')
     lines.append(
-        "find_package(SFML 2.6 "
+        "    find_package(SFML 2.6 "
         "COMPONENTS graphics window system audio REQUIRED)"
     )
+    lines.append("endif()")
     lines.append("")
 
     lines.append(
@@ -180,6 +180,15 @@ def generate_cmake(scripts):
     lines.append("    sfml-system$<$<CONFIG:Debug>:-d>")
     lines.append("    sfml-audio$<$<CONFIG:Debug>:-d>")
     lines.append(")")
+    lines.append("")
+
+    # GCC marks some template and inline statics as "unique" symbols, which
+    # makes dlclose keep the module loaded and binds the next hot-reloaded
+    # module's statics to the old one's. Without them each module gets its own
+    # copy, as with DLLs on Windows.
+    lines.append('if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")')
+    lines.append("    target_compile_options(GameScripts PRIVATE -fno-gnu-unique)")
+    lines.append("endif()")
     lines.append("")
 
     OUTPUT_CMAKE.write_text(

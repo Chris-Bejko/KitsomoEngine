@@ -52,8 +52,20 @@
 #include "UIButton.h"
 #include "nlohmann/json.hpp"
 
+#include "Platform.h"
+
 // Last, so its macros can't clash with names in the engine headers above.
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <chrono>
+#include <csignal>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <thread>
+
+extern char **environ;
+#endif
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -64,6 +76,29 @@ namespace
     // code (-1 if it could not be started or did not finish within a minute).
     int RunExportedGame(const fs::path &exe, int frames)
     {
+#ifndef _WIN32
+        const std::string exePath = exe.string();
+        const std::string frameCount = std::to_string(frames);
+        char *argv[] = {const_cast<char *>(exePath.c_str()), const_cast<char *>("--frames"),
+                        const_cast<char *>(frameCount.c_str()), const_cast<char *>("--hidden"), nullptr};
+        pid_t pid = 0;
+        if (posix_spawn(&pid, exePath.c_str(), nullptr, nullptr, argv, environ) != 0)
+            return -1;
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        int status = 0;
+        while (waitpid(pid, &status, WNOHANG) == 0)
+        {
+            if (std::chrono::steady_clock::now() > deadline)
+            {
+                kill(pid, SIGKILL);
+                waitpid(pid, &status, 0);
+                return -1;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#else
         std::wstring commandLine = L"\"" + exe.wstring() + L"\" --frames " + std::to_wstring(frames) + L" --hidden";
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
@@ -86,6 +121,7 @@ namespace
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
         return result;
+#endif
     }
 
     // ---- log capture ---------------------------------------------------------
@@ -167,6 +203,13 @@ namespace
 
     // True if `saved` (typed, v2) represents the same value as `original`
     // (typed, or a v1 string).
+    // "C:\..." or "C:/...": absolute on Windows, and still recognised on other
+    // platforms, where fs::path calls it relative.
+    bool IsWindowsAbsolutePath(const std::string &s)
+    {
+        return s.size() > 2 && std::isalpha(static_cast<unsigned char>(s[0])) && s[1] == ':' && (s[2] == '\\' || s[2] == '/');
+    }
+
     bool SameValue(const json &original, const json &saved)
     {
         if (original == saved)
@@ -183,7 +226,8 @@ namespace
 
             // An absolute asset path in an older file is saved project-relative
             // (the migration NoteAbsolutePathsInFile reports).
-            if (saved.is_string() && fs::path(text).is_absolute() && AssetReference::ToStoredPath(text) == saved.get<std::string>())
+            if (saved.is_string() && (fs::path(text).is_absolute() || IsWindowsAbsolutePath(text)) &&
+                AssetReference::ToStoredPath(text) == saved.get<std::string>())
                 return true;
 
             if (saved.is_number())
@@ -664,8 +708,7 @@ namespace
         std::function<void(const json &)> walk = [&](const json &v) {
             if (v.is_string())
             {
-                const std::string s = v.get<std::string>();
-                if (s.size() > 2 && std::isalpha(static_cast<unsigned char>(s[0])) && s[1] == ':' && (s[2] == '\\' || s[2] == '/'))
+                if (IsWindowsAbsolutePath(v.get<std::string>()))
                     ++count;
             }
             else if (v.is_structured())
@@ -1019,9 +1062,9 @@ int main(int argc, char *argv[])
             if (!ProjectExporter::Export(projectRoot, settings))
                 exported.failures.push_back("ProjectExporter::Export failed");
             CollectLog(exported, "export");
-            const fs::path exe = fs::absolute(exportDir) / "Check Game.exe";
+            const fs::path exe = fs::absolute(exportDir) / Platform::ExecutableFileName("Check Game");
             if (!fs::exists(exe))
-                exported.failures.push_back("no 'Check Game.exe' in the export folder");
+                exported.failures.push_back("no '" + exe.filename().string() + "' in the export folder");
             results.push_back(exported);
 
             // Run the exported game for a couple of seconds, hidden, from

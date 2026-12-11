@@ -88,7 +88,7 @@ ctest --test-dir build -C Debug
 
 ### Linux (work in progress)
 
-The Linux port is underway: the unit tests build and pass, the editor does not build yet. Install a compiler, CMake, Ninja and SFML's build dependencies (Debian/Ubuntu shown), then use the `linux` preset:
+The Linux port is underway: the editor, the unit tests and the project check build, scripts compile and load, and Debug and Release exports run. Install a compiler, CMake, Ninja, Python 3 and SFML's build dependencies (Debian/Ubuntu shown), then use the `linux` preset:
 
 ```bash
 sudo apt install cmake g++ ninja-build libx11-dev libxrandr-dev libxcursor-dev libxi-dev \
@@ -96,9 +96,12 @@ sudo apt install cmake g++ ninja-build libx11-dev libxrandr-dev libxcursor-dev l
 cmake --preset linux
 cmake --build --preset linux
 ctest --preset linux
+build/Debug/ECSEngineProjectCheck "Projects/Color Bullets"   # same options as on Windows
 ```
 
-The engine needs SFML 2.6. If it is not installed (distros such as Ubuntu 26.04 only package SFML 3, whose API is incompatible), CMake downloads and builds SFML 2.6.2 the first time it configures.
+An exported Linux game ships the engine, its scripts and SFML next to the executable; players need SFML's own dependencies (OpenAL, FreeType, FLAC, Vorbis, X11), which most desktop distros have.
+
+The engine needs SFML 2.6, which distros such as Ubuntu 26.04 no longer package (they ship SFML 3, whose API is incompatible), so CMake downloads and builds SFML 2.6.2 the first time it configures.
 
 Check a real project headlessly (from the engine root). It builds the project's scripts, loads and round-trips every scene and prefab, presses Play and clicks every in-game UI button, and with `--export` also exports and builds the standalone game, then runs it for 120 frames and checks it exits cleanly:
 

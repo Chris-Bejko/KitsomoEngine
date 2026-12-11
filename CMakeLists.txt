@@ -11,6 +11,11 @@ option(ECSEngine_COMPILE_ALL_FOR_COVERAGE "Compile all engine source files into 
 # Remove SFML_STATIC - using dynamic SFML now
 if(WIN32)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    # Every library and executable also looks for the libraries it needs in
+    # its own folder, like Windows does for DLLs. An exported game ships them
+    # all next to the executable.
+    set(CMAKE_BUILD_RPATH "$ORIGIN")
 endif()
 
 # ============================================================================
@@ -147,31 +152,30 @@ if(ECSEngine_ENABLE_RUNTIME)
             gdi32
         )
     else()
-        # Linux/macOS: use an installed SFML 2.6 if there is one. Distros that
-        # only package SFML 3 (an incompatible API) fall back to building
-        # SFML 2.6 from source. Its build dependencies on Debian/Ubuntu:
+        # Linux/macOS: build SFML 2.6 from source. Distros now package SFML 3,
+        # whose API is incompatible, and building it ourselves puts it where
+        # the project scripts and the exporter expect it (build/<Config>/,
+        # next to the engine, like the DLLs on Windows). Build dependencies
+        # on Debian/Ubuntu:
         #   libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev
         #   libgl1-mesa-dev libfreetype-dev libopenal-dev libflac-dev
         #   libvorbis-dev
-        find_package(SFML 2.6 COMPONENTS graphics window system audio CONFIG QUIET)
-        if(SFML_FOUND)
-            message(STATUS "Using installed SFML ${SFML_VERSION}")
-        else()
-            message(STATUS "SFML 2.6 not installed: building SFML 2.6.2 from source")
-            include(FetchContent)
-            set(BUILD_SHARED_LIBS ON CACHE BOOL "Build SFML as shared libraries" FORCE)
-            set(SFML_BUILD_NETWORK  OFF CACHE BOOL "" FORCE)
-            set(SFML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-            set(SFML_BUILD_DOC      OFF CACHE BOOL "" FORCE)
-            set(SFML_BUILD_TEST_SUITE OFF CACHE BOOL "" FORCE)
-            FetchContent_Declare(SFML
-                GIT_REPOSITORY https://github.com/SFML/SFML.git
-                GIT_TAG 2.6.2
-                GIT_SHALLOW ON
-                SYSTEM
-            )
-            FetchContent_MakeAvailable(SFML)
-        endif()
+        include(FetchContent)
+        set(BUILD_SHARED_LIBS ON CACHE BOOL "Build SFML as shared libraries" FORCE)
+        set(SFML_BUILD_NETWORK  OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_DOC      OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_TEST_SUITE OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SFML
+            GIT_REPOSITORY https://github.com/SFML/SFML.git
+            GIT_TAG 2.6.2
+            GIT_SHALLOW ON
+            SYSTEM
+        )
+        FetchContent_MakeAvailable(SFML)
+        set_target_properties(sfml-system sfml-window sfml-graphics sfml-audio PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>"
+        )
 
         find_package(OpenGL REQUIRED)
         # SFML's targets carry their own debug postfix, so no -d suffix here.
