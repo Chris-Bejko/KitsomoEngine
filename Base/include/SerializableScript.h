@@ -13,6 +13,9 @@
 #include "ComponentRefField.h"
 #include "ComponentVectorField.h"
 #include "Handle.h"
+
+class Engine;
+
 class SerializableScript : public Component
 {
     friend class Entity;
@@ -111,14 +114,17 @@ public:
         serializedFields.push_back(std::make_unique<ComponentVectorField<T>>(name, &vec, typeName));
     }
 
-    template <typename T>
+    // EngineT defers the lookup of Engine to instantiation: Engine is only
+    // forward-declared here, and GCC/Clang check non-dependent names when the
+    // template is defined (MSVC waits until it is used).
+    template <typename T, typename EngineT = Engine>
     T *FindObjectOfType()
     {
-        for (auto &e : Engine::get().GetManager()->GetEntities())
+        for (auto &e : EngineT::get().GetManager()->GetEntities())
         {
-            if (e->HasComponent<T>())
+            if (e->template HasComponent<T>())
             {
-                T *found = &e->GetComponent<T>();
+                T *found = &e->template GetComponent<T>();
                 return found;
             }
         }

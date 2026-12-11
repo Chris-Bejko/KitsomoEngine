@@ -11,7 +11,7 @@ void UIEventSystem::Register(UIButton *button)
 
 void UIEventSystem::Unregister(UIButton *button)
 {
-    auto &guid = button->GetGUID();
+    const std::string guid = button->GetGUID();
     registeredGUIDs.erase(
         std::remove(registeredGUIDs.begin(), registeredGUIDs.end(), guid),
         registeredGUIDs.end());
