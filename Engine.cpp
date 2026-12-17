@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "BusyCursor.h"
 #include <iostream>
 #include "SystemManager.h"
 #include "Serialization.h"
@@ -662,9 +663,12 @@ bool Engine::OpenProject(const std::string &projectPath)
 		LOG_TRACE(
 			"OPEN PROJECT 10: Editor mode - building project DLL");
 
-		moduleLoaded =
-			projectModuleLoader->LoadProjectModule(
-				projectRoot);
+		{
+			BusyCursor busy(window.get()); // compiles the scripts
+			moduleLoaded =
+				projectModuleLoader->LoadProjectModule(
+					projectRoot);
+		}
 
 		if (!moduleLoaded)
 		{

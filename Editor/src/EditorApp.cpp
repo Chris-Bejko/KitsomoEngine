@@ -24,6 +24,7 @@
 #include "Transform.h"
 #include "UI/UIEventSystem.h"
 #include "imguiHandler.h"
+#include "BusyCursor.h"
 
 EditorApp &EditorApp::get()
 {
@@ -452,7 +453,12 @@ bool EditorApp::ReloadProjectScripts()
     // (If the build succeeds, Engine::PrepareForProjectModuleUnload destroys
     // the entities and drops the selection; the editor tools re-check that
     // their targets still exist. A failed build keeps the scene and selection.)
-    if (!loader->RebuildProjectModule(SceneManager::get().GetProjectRootPath()))
+    bool rebuilt = false;
+    {
+        BusyCursor busy(&engine.GetWindow());
+        rebuilt = loader->RebuildProjectModule(SceneManager::get().GetProjectRootPath());
+    }
+    if (!rebuilt)
     {
         recompiling = false;
 

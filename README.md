@@ -54,7 +54,7 @@ Editor code lives only in `Editor/`, `Dialogs/`, `ProjectExplorer/`, `Commands/`
 - Proper File explorer navigation in-engine -> Currently being done on Build Pipeline branch
 - A scripting language & Hot reloading of it -> No scripting language yet, but Hot Reloading is officially a thing, though it can probably be better
 - ~~Unity-style building (from inside the engine)~~ -> Done: the toolbar's Export button builds a standalone game, Release by default (Debug optional).
-- Cursor state update -> Blocking events like hot reloading now just freeze the game. It would be nice to be able to set a "Loading" cursor. imgui/sfml probably has something there. 
+- ~~Cursor state update~~ -> Done: opening a project, hot reloading and exporting show the system busy cursor while they block the editor (`BusyCursor`).
 
 ## What can be improved   
 I am aware that potential employers and recruiters might be looking at this page, and the code is clearly not perfect.

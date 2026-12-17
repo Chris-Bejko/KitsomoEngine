@@ -7,6 +7,8 @@
 #include "StatusManager.h"
 #include "DialogManager.h"
 #include "imgui.h"
+#include "Engine.h"
+#include "BusyCursor.h"
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -247,10 +249,14 @@ ImGui::InputText("##gameName",gameNameBuffer,sizeof(gameNameBuffer));
 
         exporting = true;
 
-        const bool success =
-            ProjectExporter::Export(
-                SceneManager::get().GetProjectRootPath(),
-                settings);
+        bool success = false;
+        {
+            BusyCursor busy(&Engine::get().GetWindow());
+            success =
+                ProjectExporter::Export(
+                    SceneManager::get().GetProjectRootPath(),
+                    settings);
+        }
 
         exporting = false;
 
