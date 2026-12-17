@@ -14,11 +14,7 @@ enum class SceneLoadMode
 class SceneManager
 {
 public:
-    static SceneManager& get()
-    {
-        static SceneManager instance;
-        return instance;
-    }
+    static SceneManager &get();
 
     void LoadScene(const std::string& sceneName, SceneLoadMode mode = SceneLoadMode::Replace);
     void UnloadScene(const std::string& sceneName);

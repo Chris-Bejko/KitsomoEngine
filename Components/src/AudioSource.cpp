@@ -1,6 +1,5 @@
 #include "AudioSource.h"
 #include <iostream>
-#include <imgui.h>
 #include <algorithm>
 #include "ComponentRegistry.h"
 #include "AssetManager.h"
@@ -160,52 +159,6 @@ void AudioSource::SetPlayingOffset(float offset)
     sound.setPlayingOffset(sf::seconds(offset));
 }
     
-void AudioSource::DrawEditorButton()
-{
-    ImGui::Spacing();
-    ImGui::Separator();
-
-    // Playback controls
-    ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Playback Controls");
-
-    float buttonWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3.0f;
-
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.5f, 0.2f, 1.0f));
-    if (ImGui::Button("Play", ImVec2(buttonWidth, 0)))
-        Play();
-    ImGui::PopStyleColor();
-
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f, 0.5f, 0.2f, 1.0f));
-    if (ImGui::Button("Pause", ImVec2(buttonWidth, 0)))
-        Pause();
-    ImGui::PopStyleColor();
-
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.2f, 0.2f, 1.0f));
-    if (ImGui::Button("Stop", ImVec2(buttonWidth, 0)))
-        Stop();
-    ImGui::PopStyleColor();
-
-    // Status display
-    ImGui::Spacing();
-    if (IsPlaying())
-        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.2f, 1.0f), "Status: Playing");
-    else if (sound.getStatus() == sf::Sound::Paused)
-        ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.2f, 1.0f), "Status: Paused");
-    else
-        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Status: Stopped");
-
-    // Audio info
-    ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Audio Duration: %.2f s", GetDuration());
-    ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Playing Offset: %.2f s", GetPlayingOffset());
-
-    // File loaded
-    if (!audioFile.GetPath().empty())
-        ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "File: %s", audioFile.GetName().c_str());
-    else
-        ImGui::TextColored(ImVec4(0.8f, 0.2f, 0.2f, 1.0f), "No audio file loaded");
-}
 void AudioSource::OnFieldChanged(const std::string& fieldName)
 {
     if (fieldName == "AudioFile")

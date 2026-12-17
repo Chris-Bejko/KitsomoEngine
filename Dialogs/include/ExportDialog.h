@@ -17,8 +17,11 @@ private:
 
     std::string gameName = "MyGame";
     std::string executableName = "MyGame";
-    std::string outputDirectory = "Build";
-    std::string startupScene = "MainNew";
+    // Filled in on Open(): <project>/Export. (Used to be "Build", which on
+    // Windows is the engine's own build folder; exporting wiped it.)
+    std::string outputDirectory;
+    // Chosen from the project's scenes; defaults to the open scene (Open()).
+    std::string startupScene;
 
     char gameNameBuffer[256]{};
     char executableNameBuffer[256]{};
@@ -26,6 +29,7 @@ private:
     char startupSceneBuffer[256]{};
     
     bool copyAssets = true;
+    bool releaseBuild = true; // Release (ship) vs Debug (debuggable)
     bool copyOpenAL = true;
 
     bool exporting = false;

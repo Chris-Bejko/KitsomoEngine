@@ -9,11 +9,7 @@
 class PlayerPrefs
 {
 public:
-    static PlayerPrefs& get()
-    {
-        static PlayerPrefs instance;
-        return instance;
-    }
+    static PlayerPrefs &get();
 
     void SetInt(const std::string& key, int val)       { data[key] = val; Save();}
     void SetFloat(const std::string& key, float val)   { data[key] = val; Save();}

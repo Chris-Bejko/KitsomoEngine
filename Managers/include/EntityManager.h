@@ -4,6 +4,7 @@
 #include <memory>
 #include "Entity.h"
 #include <set>
+#include <functional>
 
 class SerializableEntity;
 
@@ -16,6 +17,8 @@ public:
 	void draw();
 	void updateEngine(float dt);
 	void update(float dt);
+	void lateUpdate(float dt);
+	void fixedUpdate(float fixedDt);
 	void refresh();
 	void Awake();
 	void Collisions();
@@ -33,18 +36,13 @@ public:
 
 	std::size_t GetTotalEntities();
 
-	std::vector<std::vector<std::string>> GetActiveCollisions();
 
-	void AddColliders(std::vector<std::string> &Colliders);
 
-	void RemoveActiveCollision(std::vector<std::string> it);
 
 	void ClearInspector();
 
 	void DestroyAllEntities();
-	void RemoveCollisionPairsForEntity(Entity *e);
 
-	bool IsInColliderEditMode();
 	bool cmp(std::pair<Entity *, int> &a,
 			 std::pair<Entity *, int> &b)
 	{
@@ -52,6 +50,8 @@ public:
 	}
 	Entity *GetSelectedEntity() { return selectedEntity; }
 	void SetSelectedEntity(Entity *entity);
+	// Called whenever the selection changes (the editor's gizmo listens).
+	void SetSelectionChangedCallback(std::function<void(Entity *)> callback) { onSelectionChanged = std::move(callback); }
 
 	std::string GetUniqueName(const std::string &baseName);
 	std::vector<std::unique_ptr<Entity>> &GetEntities() { return entities; }
@@ -59,16 +59,20 @@ public:
 	Entity *GetDragHoveredEntity() { return dragHoveredEntity; }
 	void SetDragHoveredEntity(Entity *entity) { dragHoveredEntity = entity; }
 	void RemoveEntityByGUID(const std::string &guid);
-	void ClearAllEntities() { entities.clear(); to_add.clear(); }
+	void ClearAllEntities();
+	void NotifyAllDestroy();
 private:
-	// Track active collision pairs to ensure OnTriggerEnter/Stay/Exit called correctly
-	std::set<std::pair<Collider *, Collider *>> activeCollisionPairs;
+	// Drop the manager's raw-pointer references (selection, drag hover)
+	// to an entity about to be deleted.
+	void ForgetEntity(Entity *e);
+	void ForgetAll();
+
 
 private:
 	std::vector<std::unique_ptr<Entity>> entities;
 	std::vector<std::unique_ptr<Entity>> to_add;
 
-	std::vector<std::vector<std::string>> activeCollisions;
 	Entity *selectedEntity = nullptr;
+	std::function<void(Entity *)> onSelectionChanged;
 	Entity *dragHoveredEntity = nullptr;
 };

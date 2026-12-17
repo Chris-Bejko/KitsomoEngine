@@ -1,6 +1,10 @@
 #pragma once
 #include <map>
 #include <string>
+
+#include "nlohmann/json.hpp"
+
+// One component's saved state: type, GUID and its fields as typed JSON.
 class SerializedComponent
 {
 public:
@@ -23,12 +27,12 @@ public:
         return guid;
     }
 
-    std::map<std::string, std::string>& GetFields()
+    std::map<std::string, nlohmann::json>& GetFields()
     {
         return fields;
     }
 
-    const std::map<std::string, std::string>& GetFields() const
+    const std::map<std::string, nlohmann::json>& GetFields() const
     {
         return fields;
     }
@@ -43,7 +47,7 @@ public:
         guid = value;
     }
 
-    void AddSerializedField(const std::string& name, const std::string& value)
+    void AddSerializedField(const std::string& name, const nlohmann::json& value)
     {
         fields[name] = value;
     }
@@ -51,5 +55,5 @@ public:
 private:
     std::string componentName;
     std::string guid;
-    std::map<std::string, std::string> fields;
+    std::map<std::string, nlohmann::json> fields;
 };

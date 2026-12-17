@@ -8,12 +8,19 @@ class Camera : public SerializableScript
 public:
     bool Init() override final;
 
-    void update(float dt) override final;
+    // Applies the view after everything has moved this frame, so the
+    // camera is never a frame behind what it follows (which shows as the
+    // followed object jittering on screen).
+    void lateUpdate(float dt) override final;
+
+    // Centre on a position. Can be called any time during the frame; takes
+    // effect in lateUpdate. Call it after moving the thing you follow.
     void Follow(sf::Vector2f target);
 
 private:
     Transform* transform = nullptr;
-    Transform* followTarget = nullptr;
+    // Optional: followed automatically in lateUpdate.
+    Handle<Transform> followTarget;
 
     sf::View view;
 

@@ -27,8 +27,59 @@ ComponentTypeRegistry::GetOrCreateID(
     ComponentID id = nextID++;
 
     nameToID[name] = id;
+    idToName.push_back(name);
 
     return id;
+}
+
+
+ComponentID
+ComponentTypeRegistry::GetIDByType(
+    const std::type_index& type) const
+{
+    auto it = typeIDs.find(type);
+
+    return it == typeIDs.end() ? INVALID_COMPONENT_ID : it->second;
+}
+
+
+const std::string&
+ComponentTypeRegistry::GetName(
+    ComponentID id) const
+{
+    static const std::string empty;
+
+    return id < idToName.size() ? idToName[id] : empty;
+}
+
+
+std::string
+ComponentTypeRegistry::GetTypeName(
+    const std::type_info& type) const
+{
+    const ComponentID id = GetIDByType(std::type_index(type));
+
+    if (id != INVALID_COMPONENT_ID)
+    {
+        return GetName(id);
+    }
+
+    // Unregistered: fall back to the compiler's name. MSVC prefixes
+    // "class " / "struct "; other compilers return a mangled name.
+    std::string name = type.name();
+
+    for (const char *prefix : {"class ", "struct "})
+    {
+        const std::string p(prefix);
+
+        if (name.compare(0, p.size(), p) == 0)
+        {
+            name.erase(0, p.size());
+            break;
+        }
+    }
+
+    return name;
 }
 
 
@@ -55,4 +106,11 @@ ComponentTypeRegistry::UnregisterProjectTypes(
     {
         typeIDs.erase(type);
     }
+}
+
+void
+ComponentTypeRegistry::UnregisterAllProjectTypes()
+{
+    UnregisterProjectTypes(projectTypes);
+    projectTypes.clear();
 }

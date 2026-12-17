@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ECS.h"
+#include <algorithm>
 #include <vector>
 #include <memory>
 #include <regex>
@@ -24,194 +25,115 @@ public:
 	Entity(std::string name, std::string guid = "");
 
 	virtual ~Entity();
+	// An entity is an identity (GUID, instance ID, owned components): not copyable.
+	Entity(const Entity &) = delete;
+	Entity &operator=(const Entity &) = delete;
 
+	// Adds a component and returns it, or nullptr if the type is not
+	// registered or its Init() fails (nothing is added in that case).
 	template <typename T, typename... TArgs>
-	inline T& AddComponent(TArgs&&... args)
+	inline T *AddComponent(TArgs &&...args)
 	{
-		T* comp =
-			new T(std::forward<TArgs>(args)...);
-
-		std::unique_ptr<Component> uptr{ comp };
-
-		to_Add.emplace_back(
-			std::move(uptr)
-		);
-
-		comp->entity = this;
-
-		comp->SetGUID(
-			EngineGUID::Generate()
-		);
-
-
-		if (comp->Init())
-		{
-			const ComponentID id =
-				getComponentTypeID<T>();
-
-			// ----------------------------------------------------
-			// IMPORTANT:
-			// Never index componentsList with INVALID_COMPONENT_ID
-			// ----------------------------------------------------
-
-			if (id == INVALID_COMPONENT_ID)
-			{
-				LOG_ERROR(
-					"Component has no registered ID: ",
-					typeid(T).name()
-				);
-
-				return *static_cast<T*>(nullptr);
-			}
-
-
-			if (id >= maxComponents)
-			{
-				LOG_ERROR(
-					"Component ID exceeds ECS limit: ",
-					id
-				);
-
-				return *static_cast<T*>(nullptr);
-			}
-
-
-			componentsList[id] =
-				comp;
-
-			componentsBitset[id] =
-				true;
-
-			return *comp;
-		}
-
-
-		return *static_cast<T*>(nullptr);
+		return AddComponent<T>(FromGUID(""), std::forward<TArgs>(args)...);
 	}
 
+	// Same, but restores a serialized component GUID (empty = generate one).
 	template <typename T, typename... TArgs>
-	inline T& AddComponent(
-		FromGUID guidTag,
-		TArgs&&... args)
-	{
-		T* comp =
-			new T(std::forward<TArgs>(args)...);
-
-		std::unique_ptr<Component> uptr{ comp };
-
-		to_Add.emplace_back(
-			std::move(uptr)
-		);
-
-		comp->entity = this;
-
-		std::string componentGuid =
-			guidTag.guid.empty()
-				? EngineGUID::Generate()
-				: guidTag.guid;
-
-		comp->SetGUID(componentGuid);
-
-		if (comp->Init())
-		{
-
-			const ComponentID id = getComponentTypeID<T>();
-
-			if (id == INVALID_COMPONENT_ID)
-			{
-				LOG_ERROR("Component has no registered ID: ", typeid(T).name());
-
-				return *static_cast<T*>(nullptr);
-			}
-
-
-			if (id >= maxComponents)
-			{
-				LOG_ERROR("Component ID exceeds ECS limit: ", id);
-
-				return *static_cast<T*>(nullptr);
-			}
-
-
-			componentsList[id] = comp;
-
-			componentsBitset[id] = true;
-
-			return *comp;
-		}
-
-
-		return *static_cast<T*>(nullptr);
-	}
-	template <typename T>
-	inline T& GetComponent() const
-	{
-		const ComponentID id =
-			getComponentTypeID<T>();
-
-		if (id == INVALID_COMPONENT_ID || id >= maxComponents)
-		{
-			LOG_ERROR("Attempted to GetComponent with invalid ID");
-
-			return *static_cast<T*>(nullptr);
-		}
-
-		Component* ptr =
-			componentsList[id];
-
-		if (ptr == nullptr)
-		{
-			LOG_ERROR(
-				"GetComponent: component does not exist"
-			);
-
-			return *static_cast<T*>(nullptr);
-		}
-
-		return *static_cast<T*>(ptr);
-	}
-	template <typename T>
-	inline bool HasComponent() const
+	inline T *AddComponent(FromGUID guidTag, TArgs &&...args)
 	{
 		const ComponentID id = getComponentTypeID<T>();
 
-		if (id == INVALID_COMPONENT_ID)
+		if (id == INVALID_COMPONENT_ID || id >= maxComponents)
 		{
-			return false;
+			LOG_ERROR("AddComponent: type is not registered (or exceeds the ECS limit): ", ComponentTypeName(typeid(T)));
+			return nullptr;
 		}
 
-		return componentsBitset[id];
+		auto owned = std::make_unique<T>(std::forward<TArgs>(args)...);
+		T *comp = owned.get();
+
+		comp->entity = this;
+		comp->SetGUID(guidTag.guid.empty() ? EngineGUID::Generate() : guidTag.guid);
+
+		to_Add.push_back(std::move(owned));
+
+		if (!comp->Init())
+		{
+			// Init() may itself add components, so erase by pointer, not pop_back.
+			LOG_ERROR("AddComponent: Init() failed for ", ComponentTypeName(typeid(T)));
+			to_Add.erase(std::remove_if(to_Add.begin(), to_Add.end(),
+										 [comp](const std::unique_ptr<Component> &c) { return c.get() == comp; }),
+						 to_Add.end());
+			return nullptr;
+		}
+
+		componentsList[id] = comp;
+		componentsBitset[id] = true;
+
+		return comp;
 	}
+
+	// The component of type T, or nullptr if the entity has none.
+	template <typename T>
+	inline T *TryGetComponent() const
+	{
+		const ComponentID id = getComponentTypeID<T>();
+
+		if (id == INVALID_COMPONENT_ID || id >= maxComponents)
+			return nullptr;
+
+		return static_cast<T *>(componentsList[id]);
+	}
+
+	// The component of type T. The entity MUST have it: check HasComponent<T>()
+	// or use TryGetComponent<T>() when it is optional. A missing component is a
+	// programming error and stops the engine with a message naming the type.
+	template <typename T>
+	inline T &GetComponent() const
+	{
+		if (T *comp = TryGetComponent<T>())
+			return *comp;
+
+		MissingComponent(ComponentTypeName(typeid(T)));
+	}
+
+	template <typename T>
+	inline bool HasComponent() const
+	{
+		return TryGetComponent<T>() != nullptr;
+	}
+
+	// Component of type T with the given GUID, or nullptr.
+	template <typename T>
+	inline T *TryGetComponent(const std::string &guid) const
+	{
+		for (const auto *list : {&components, &to_Add})
+		{
+			for (auto &comp : *list)
+			{
+				if (comp && comp->GetGUID() == guid)
+				{
+					if (T *casted = dynamic_cast<T *>(comp.get()))
+						return casted;
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	template <typename T>
 	inline bool HasComponent(const std::string &guid) const
 	{
-		for (auto &comp : components)
-		{
-			if (comp->GetGUID() == guid)
-			{
-				T *casted = dynamic_cast<T *>(comp.get());
-				if (casted)
-					return true;
-			}
-		}
-		return false;
+		return TryGetComponent<T>(guid) != nullptr;
 	}
 
 	template <typename T>
 	inline T &GetComponent(const std::string &guid) const
 	{
-		for (auto &comp : components)
-		{
-			if (comp->GetGUID() == guid)
-			{
-				T *casted = dynamic_cast<T *>(comp.get());
-				if (casted)
-					return *casted;
-			}
-		}
-		// fallback to normal get if not found by GUID
-		LOG_WARNING("Component with GUID ", guid.c_str(), " not found, falling back to type search");
-		return GetComponent<T>();
+		if (T *comp = TryGetComponent<T>(guid))
+			return *comp;
+
+		MissingComponent(ComponentTypeName(typeid(T)) + " (GUID " + guid + ")");
 	}
 	template <typename T>
 	inline bool HasComponentOfType() const
@@ -256,8 +178,16 @@ public:
 	void Draw();
 
 	void Update(float dt);
+	void LateUpdate(float dt);
 
 	void UpdateEngine(float dt);
+
+	void FixedUpdate(float fixedDt);
+
+	// Calls OnDestroy() on every component exactly once. Bulk teardown calls
+	// this on all entities before deleting any; the destructor calls it as a
+	// fallback for single deletions.
+	void NotifyDestroy();
 
 	void OnCollisionEnter(Collider &other);
 
@@ -266,6 +196,8 @@ public:
 	void OnTriggerStay(Collider &other);
 
 	void OnTriggerExit(Collider &other);
+
+	void OnCollisionStay(Collider &other);
 
 	void OnCollisionExit(Collider &other);
 
@@ -298,6 +230,8 @@ public:
 	const Entity *GetParent() const { return parent; }
 
 	std::string GetGUID() { return m_guid; }
+	// Never reused; see ObjectRegistry.h / Handle.h.
+	InstanceID GetInstanceID() const { return instanceID; }
 	void SetGUID(std::string guid)
 	{
 		if (guid.empty())
@@ -308,9 +242,14 @@ public:
 	void ForceNullParent() { parent = nullptr; }
 	std::vector<std::string> GetAvailableComponents() { return availableComponents; }
 private:
+	// Logs which component was missing on which entity, breaks into the
+	// debugger if attached, then aborts. Never returns.
+	[[noreturn]] void MissingComponent(const std::string &typeName) const;
+
 	bool isActive = true;
 
 	bool isPendingDestroy = false;
+	bool destroyNotified = false;
 	bool deletePressed = false;
 
 	std::vector<std::string> availableComponents;
@@ -326,4 +265,5 @@ private:
 	Entity *parent = nullptr;
 	std::vector<Entity *> children;
 	std::string m_guid;
+	InstanceID instanceID = ObjectRegistry::Register(this);
 };

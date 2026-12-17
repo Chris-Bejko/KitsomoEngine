@@ -1,4 +1,5 @@
 #include "Entity.h"
+#include "ComponentTypeRegistry.h"
 #include <vector>
 #include "Transform.h"
 #include "Sprite.h"
@@ -14,16 +15,20 @@
 #include "UIText.h"
 #include "Canvas.h"
 #include "Logger.h"
-#include "EditorSprite.h"
 #include "GUIDGenerator.h"
 #include "ComponentRegistry.h"
 // #include "Components/BoxCollider.h"
 #include <typeinfo>
+#include <typeindex>
+
+std::string EntityGUIDOf(const Component *component)
+{
+	return component && component->entity ? component->entity->GetGUID() : std::string();
+}
 
 Entity::Entity(std::string name, std::string guid)
 {
-	this->transform = &this->AddComponent<Transform>(0, 0);
-	this->AddComponent<EditorSprite>();
+	this->transform = this->AddComponent<Transform>(0, 0);
 	if (guid.empty())
 	{
 		this->m_guid = EngineGUID::Generate();
@@ -38,8 +43,38 @@ Entity::Entity(std::string name, std::string guid)
 	this->entityName = name;
 }
 
+void Entity::MissingComponent(const std::string &typeName) const
+{
+	LOG_ERROR("GetComponent<", typeName, ">() on entity '", entityName, "' (", m_guid,
+			  "): the entity has no such component. Check HasComponent<T>() or use TryGetComponent<T>().");
+#ifdef _WIN32
+	if (IsDebuggerPresent())
+		__debugbreak();
+#endif
+	std::abort();
+}
+
+void Entity::NotifyDestroy()
+{
+	if (destroyNotified)
+		return;
+	destroyNotified = true;
+
+	for (auto &comp : components)
+		if (comp)
+			comp->OnDestroy();
+	for (auto &comp : to_Add)
+		if (comp)
+			comp->OnDestroy();
+}
+
 Entity::~Entity()
 {
+	NotifyDestroy();
+
+	// From here on, Handle<Entity>s to this entity read nullptr.
+	ObjectRegistry::UnregisterEntity(instanceID);
+
 	if (parent)
 	{
 		parent->RemoveChild(this);
@@ -62,18 +97,9 @@ Entity::~Entity()
 		transform->SetParent(nullptr);
 	}
 
-	if (Engine::get().GetManager())
-	{
-		if (Engine::get().GetManager()->GetSelectedEntity() == this)
-		{
-			Engine::get().GetManager()->SetSelectedEntity(nullptr);
-		}
-		if (Engine::get().GetManager()->GetDragHoveredEntity() == this)
-		{
-			Engine::get().GetManager()->SetDragHoveredEntity(nullptr);
-		}
-		Engine::get().GetManager()->RemoveCollisionPairsForEntity(this);
-	}
+	// Selection, drag-hover and collision-pair cleanup is the EntityManager's
+	// job (EntityManager::ForgetEntity), done before it deletes an entity, so
+	// destroying an Entity never reaches back into the Engine singleton.
 }
 
 std::vector<SerializedComponent> Entity::GetSerializedComponents()
@@ -85,13 +111,15 @@ std::vector<SerializedComponent> Entity::GetSerializedComponents()
 		if (!component)
 			continue;
 
-		const auto &fields = component->GetSerializedFields();
+		// Serialize every component the loader can recreate, including ones
+		// with no fields (previously dropped on save). Editor-only types such
+		// as the old EditorSprite are not registered and are skipped.
+		std::string componentName = ComponentTypeName(typeid(*component));
 
-		if (fields.empty())
+		if (ComponentRegistry::get().GetAll().count(componentName) == 0)
 			continue;
 
-		std::string componentName = typeid(*component).name();
-		componentName = std::regex_replace(componentName, std::regex("class "), "");
+		const auto &fields = component->GetSerializedFields();
 
 		SerializedComponent serialized(componentName, component->GetGUID());
 
@@ -151,12 +179,13 @@ void Entity::Awake()
 
 void Entity::ValidateAddedComponents()
 {
-
-	while (!to_Add.empty())
-	{
-		components.push_back(std::move(to_Add.back()));
-		to_Add.pop_back();
-	}
+	// Keep the order components were added in. (This used to take them from
+	// the back, reversing the order on every load, so every save flipped the
+	// component order in the file and update order changed between runs.)
+	std::vector<std::unique_ptr<Component>> pending;
+	pending.swap(to_Add);
+	for (auto &component : pending)
+		components.push_back(std::move(component));
 }
 void Entity::Draw()
 {
@@ -177,6 +206,24 @@ void Entity::Update(float dt)
 	}
 }
 
+void Entity::LateUpdate(float dt)
+{
+	ValidateAddedComponents();
+	for (auto &comp : components)
+	{
+		comp->lateUpdate(dt);
+	}
+}
+
+void Entity::FixedUpdate(float fixedDt)
+{
+	ValidateAddedComponents();
+	for (auto &comp : components)
+	{
+		comp->fixedUpdate(fixedDt);
+	}
+}
+
 void Entity::UpdateEngine(float dt)
 {
 	ValidateAddedComponents();
@@ -186,78 +233,52 @@ void Entity::UpdateEngine(float dt)
 	}
 }
 
+template <typename Fn>
+static void ForEachComponent(std::vector<std::unique_ptr<Component>> &components, Fn &&fn)
+{
+	// Index loop: a callback may add components (they go to to_Add, so the
+	// vector itself is not resized here, but stay defensive).
+	for (size_t i = 0; i < components.size(); ++i)
+	{
+		if (components[i])
+			fn(*components[i]);
+	}
+}
+
 void Entity::OnCollisionEnter(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnCollisionEnter(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnCollisionEnter(other); });
 }
 
 void Entity::OnTriggerEnter(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnTriggerEnter(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnTriggerEnter(other); });
 }
 
 void Entity::OnTriggerStay(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnTriggerStay(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnTriggerStay(other); });
 }
 
 void Entity::OnTriggerExit(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
+	ForEachComponent(components, [&](Component &c) { c.OnTriggerExit(other); });
+}
 
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnTriggerExit(other);
-	}
+void Entity::OnCollisionStay(Collider &other)
+{
+	ValidateAddedComponents();
+	ForEachComponent(components, [&](Component &c) { c.OnCollisionStay(other); });
 }
 
 void Entity::OnCollisionExit(Collider &other)
 {
-
 	ValidateAddedComponents();
-	if (&other == nullptr)
-		return;
-
-	for (auto &comp : components)
-	{
-		if (!comp || !&other)
-			continue;
-		comp->OnCollisionExit(other);
-	}
+	ForEachComponent(components, [&](Component &c) { c.OnCollisionExit(other); });
 }
 
 std::string Entity::GetName()
@@ -265,7 +286,6 @@ std::string Entity::GetName()
 	if (entityName.empty())
 		return "##";
 	return entityName;
-	return std::string();
 }
 
 void Entity::SetName(std::string name)
@@ -282,23 +302,43 @@ void Entity::SaveAvailableComponents()
 }
 void Entity::RemoveComponent(Component *comp)
 {
-	for (size_t i = 0; i < componentsList.size(); i++)
+	if (!comp)
+		return;
+
+	if (comp == static_cast<Component *>(transform))
 	{
-		if (componentsList[i] == comp)
-		{
-			componentsList[i] = nullptr;
-			componentsBitset[i] = false;
-			break;
-		}
+		LOG_WARNING("Cannot remove the Transform from entity '", entityName, "'");
+		return;
 	}
 
-	components.erase(
-		std::remove_if(components.begin(), components.end(),
-					   [comp](const std::unique_ptr<Component> &c)
-					   {
-						   return c.get() == comp;
-					   }),
-		components.end());
+	auto owns = [comp](const std::unique_ptr<Component> &c) { return c.get() == comp; };
+	const bool inComponents = std::any_of(components.begin(), components.end(), owns);
+	const bool inToAdd = std::any_of(to_Add.begin(), to_Add.end(), owns);
+	if (!inComponents && !inToAdd)
+		return;
+
+	comp->OnDestroy();
+
+	const std::type_index type(typeid(*comp));
+	const ComponentID id = ComponentTypeRegistry::get().GetIDByType(type);
+	const bool occupiesSlot = id != INVALID_COMPONENT_ID && id < maxComponents && componentsList[id] == comp;
+
+	components.erase(std::remove_if(components.begin(), components.end(), owns), components.end());
+	to_Add.erase(std::remove_if(to_Add.begin(), to_Add.end(), owns), to_Add.end());
+
+	if (occupiesSlot)
+	{
+		// For multi-instance types, keep HasComponent/GetComponent pointing at a
+		// remaining instance instead of reporting "none".
+		Component *replacement = nullptr;
+		for (const auto *list : {&components, &to_Add})
+			for (auto &c : *list)
+				if (!replacement && c && std::type_index(typeid(*c)) == type)
+					replacement = c.get();
+
+		componentsList[id] = replacement;
+		componentsBitset[id] = replacement != nullptr;
+	}
 }
 
 // Component factory - create and add component by name

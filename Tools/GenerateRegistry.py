@@ -40,13 +40,14 @@ def generate_registry(scripts):
     lines.append("// AUTO-GENERATED - DO NOT EDIT")
     lines.append('#include "HotReloading/include/ProjectComponentRegistration.h"')
     lines.append('#include "HotReloading/include/ProjectModuleAPI.h"')
+    lines.append('#include "HotReloading/include/SharedLibrary.h"')
     lines.append("")
 
     for script in scripts:
         lines.append(f'#include "{script["header"]}"')
 
     lines.append("")
-    lines.append('extern "C" __declspec(dllexport) void RegisterProjectComponents(RegisterProjectComponentFn registerFn)')
+    lines.append('KITSOMO_MODULE_EXPORT void RegisterProjectComponents(RegisterProjectComponentFn registerFn)')
     lines.append("{")
     for script in scripts:
         lines.append(f'    RegisterProjectComponent<{script["name"]}>(registerFn, "{script["name"]}");')
@@ -77,13 +78,10 @@ def generate_cmake(scripts):
     lines.append('get_filename_component(PROJECT_ROOT "${PROJECT_ROOT}" ABSOLUTE)')
     lines.append("")
 
-    lines.append(
-        "add_compile_definitions("
-        "NOMINMAX "
-        "WIN32_LEAN_AND_MEAN "
-        "ECS_PROJECT_MODULE_BUILD"
-        ")"
-    )
+    lines.append("add_compile_definitions(ECS_PROJECT_MODULE_BUILD)")
+    lines.append("if(WIN32)")
+    lines.append("    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)")
+    lines.append("endif()")
     lines.append("")
 
     # ------------------------------------------------------------
@@ -119,6 +117,10 @@ def generate_cmake(scripts):
     lines.append('    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/Debug"')
     lines.append('    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/Debug"')
     lines.append('    ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/Debug"')
+    # Release: built by the exporter for Release exports.
+    lines.append('    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${PROJECT_ROOT}/build/Release"')
+    lines.append('    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${PROJECT_ROOT}/build/Release"')
+    lines.append('    ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${PROJECT_ROOT}/build/Release"')
     lines.append('    PDB_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/PDB"')
     lines.append('    PDB_NAME_DEBUG "GameScripts_${BUILD_GENERATION}"')
     lines.append('    COMPILE_PDB_OUTPUT_DIRECTORY_DEBUG "${PROJECT_ROOT}/build/PDB"')
@@ -141,9 +143,7 @@ def generate_cmake(scripts):
     lines.append('    "${ENGINE_ROOT}/Components"')
     lines.append('    "${ENGINE_ROOT}/Serialization/include"')
     lines.append('    "${ENGINE_ROOT}/UI"')
-    lines.append('    "${ENGINE_ROOT}/Commands"')
     lines.append('    "${ENGINE_ROOT}/include"')
-    lines.append('    "${ENGINE_ROOT}/imgui"')
     lines.append('    "${PROJECT_ROOT}/Assets/Scripts"')
     lines.append(")")
     lines.append("")
@@ -152,29 +152,43 @@ def generate_cmake(scripts):
     # SFML - Dynamic
     # ------------------------------------------------------------
 
-    lines.append("set(SFML_STATIC_LIBRARIES FALSE)")
-    lines.append('set(SFML_DIR "${ENGINE_ROOT}/lib/cmake/SFML")')
-
+    # Windows: the bundled MSVC SFML in lib/. Elsewhere the engine build
+    # puts the SFML it builds next to the engine library, in build/<Config>.
+    lines.append("if(WIN32)")
+    lines.append("    set(SFML_STATIC_LIBRARIES FALSE)")
+    lines.append('    set(SFML_DIR "${ENGINE_ROOT}/lib/cmake/SFML")')
     lines.append(
-        "find_package(SFML 2.6 "
+        "    find_package(SFML 2.6 "
         "COMPONENTS graphics window system audio REQUIRED)"
     )
+    lines.append("endif()")
     lines.append("")
 
     lines.append(
         'target_link_directories(GameScripts PRIVATE '
-        '"${ENGINE_ROOT}/build/Debug" '
+        '"${ENGINE_ROOT}/build/$<CONFIG>" '
         '"${ENGINE_ROOT}/lib")'
     )
     lines.append("")
 
     lines.append("target_link_libraries(GameScripts PRIVATE")
     lines.append("    ECSEngineCore")
-    lines.append("    sfml-graphics")
-    lines.append("    sfml-window")
-    lines.append("    sfml-system")
-    lines.append("    sfml-audio")
+    # Debug scripts must use the debug SFML the debug engine uses (and Release
+    # the release one): mixing them mixes two C runtimes in one process.
+    lines.append("    sfml-graphics$<$<CONFIG:Debug>:-d>")
+    lines.append("    sfml-window$<$<CONFIG:Debug>:-d>")
+    lines.append("    sfml-system$<$<CONFIG:Debug>:-d>")
+    lines.append("    sfml-audio$<$<CONFIG:Debug>:-d>")
     lines.append(")")
+    lines.append("")
+
+    # GCC marks some template and inline statics as "unique" symbols, which
+    # makes dlclose keep the module loaded and binds the next hot-reloaded
+    # module's statics to the old one's. Without them each module gets its own
+    # copy, as with DLLs on Windows.
+    lines.append('if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")')
+    lines.append("    target_compile_options(GameScripts PRIVATE -fno-gnu-unique)")
+    lines.append("endif()")
     lines.append("")
 
     OUTPUT_CMAKE.write_text(

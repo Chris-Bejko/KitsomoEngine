@@ -1,141 +1,121 @@
 #include "EntityVectorField.h"
-#include <type_traits>
-#include "Engine.h"
+
+#include <sstream>
+
 #include "Entity.h"
+#include "ReferenceLookup.h"
+
+SerializedField::json EntityVectorField::Serialize() const
+{
+    json out = json::array();
+    for (size_t i = 0; i < ElementCount(); ++i)
+    {
+        Entity *entity = ElementAt(i);
+        // Keep an unresolved (or destroyed) entry's GUID rather than dropping it.
+        const std::string guid = entity ? entity->GetGUID() : (i < guids.size() ? guids[i] : "");
+        out.push_back(guid.empty() ? json(nullptr) : json(guid));
+    }
+    return out;
+}
+
+bool EntityVectorField::Deserialize(const json &input)
+{
+    std::vector<std::string> parsed;
+
+    if (input.is_array())
+    {
+        for (const json &element : input)
+        {
+            std::string guid;
+            if (!ReferenceLookup::ParseEntityRef(element, guid))
+                return RejectValue(input, "an array of entity GUIDs");
+            parsed.push_back(guid);
+        }
+    }
+    else if (input.is_string())
+    {
+        // Legacy v1: "guid;guid;guid"
+        std::stringstream ss(input.get<std::string>());
+        std::string token;
+        while (std::getline(ss, token, ';'))
+            parsed.push_back(token == "null" ? "" : token);
+    }
+    else if (!input.is_null())
+    {
+        return RejectValue(input, "an array of entity GUIDs");
+    }
+
+    guids = std::move(parsed);
+    ResizeElements(0);
+    ResizeElements(guids.size());
+    return true;
+}
 
 void EntityVectorField::Resolve()
 {
-    if (!value)
-        return;
+    std::vector<Entity *> resolved;
+    std::vector<std::string> kept;
 
-    value->clear();
-
-    if (serializedValue.empty())
-        return;
-
-    std::stringstream ss(serializedValue);
-    std::string token;
-
-    if (!Engine::get().GetManager())
-        return;
-
-    while (std::getline(ss, token, ';'))
+    for (const std::string &guid : guids)
     {
-        if (token.empty() || token == "null")
-            continue;
-
-        bool found = false;
-        for (auto &entity : Engine::get().GetManager()->GetEntities())
+        if (Entity *entity = ReferenceLookup::FindEntity(guid))
         {
-            if (entity && entity->GetGUID() == token)
-            {
-                value->push_back(entity.get());
-                found = true;
-                break;
-            }
-        }
-        if (!found)
-        {
-            for (auto &entity : Engine::get().GetManager()->GetUnvalidatedEntities())
-            {
-                if (entity && entity->GetGUID() == token)
-                {
-                    value->push_back(entity.get());
-                    break;
-                }
-            }
+            resolved.push_back(entity);
+            kept.push_back(guid);
         }
     }
+
+    ResizeElements(0);
+    ResizeElements(resolved.size());
+    for (size_t i = 0; i < resolved.size(); ++i)
+        SetElement(i, resolved[i]);
+    guids = std::move(kept);
 }
 
-void EntityVectorField::Draw(const FieldDrawContext& context)
+void EntityVectorField::SyncSize()
 {
-    Resolve();
+    guids.resize(ElementCount());
+}
 
-    int removeIndex = -1;
+void EntityVectorField::Set(size_t i, Entity *entity)
+{
+    SyncSize();
+    if (i >= ElementCount())
+        return;
+    SetElement(i, entity);
+    guids[i] = entity ? entity->GetGUID() : "";
+}
 
-    for (size_t i = 0; i < value->size(); ++i)
+void EntityVectorField::Add()
+{
+    ResizeElements(ElementCount() + 1);
+    SyncSize();
+}
+
+void EntityVectorField::Remove(size_t i)
+{
+    SyncSize();
+    if (i >= ElementCount())
+        return;
+    EraseElement(i);
+    guids.erase(guids.begin() + static_cast<std::ptrdiff_t>(i));
+}
+
+void EntityVectorField::Refresh()
+{
+    SyncSize();
+    for (size_t i = 0; i < ElementCount(); ++i)
     {
-        std::string elementId = context.fieldId + "_" + std::to_string(i);
-
-        ImGui::PushID(elementId.c_str());
-
-        ImGui::Text("%d.", static_cast<int>(i + 1));
-        ImGui::SameLine();
-
-        std::string displayText = "Drop entity here...";
-
-        Entity* entity = (*value)[i];
+        Entity *entity = ElementAt(i);
+        if (entity && !ReferenceLookup::IsLive(entity))
+        {
+            SetElement(i, nullptr);
+            entity = nullptr;
+        }
 
         if (entity)
-            displayText = "-> " + entity->GetName();
-
-        ImGui::Button(displayText.c_str(),ImVec2(-40, 0));
-
-        if (ImGui::BeginDragDropTarget())
-        {
-            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY"))
-            {
-                Entity* dropped = *(Entity**)payload->Data;
-
-                if (dropped)
-                    (*value)[i] = dropped;
-            }
-            else if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("PREFAB"))
-            {
-                const char* pathStr = static_cast<const char*>(payload->Data);
-                if (pathStr)
-                {
-                    Entity* spawned = Engine::get().SpawnPrefab(pathStr, Vector2F(0, 0));
-                    if (spawned)
-                        (*value)[i] = spawned;
-                }
-            }
-
-            ImGui::EndDragDropTarget();
-        }
-
-        ImGui::SameLine();
-
-        if (ImGui::Button("X"))
-            removeIndex = static_cast<int>(i);
-
-        ImGui::PopID();
+            guids[i] = entity->GetGUID();
+        else if (!guids[i].empty())
+            SetElement(i, ReferenceLookup::FindEntity(guids[i]));
     }
-
-    if (removeIndex >= 0)
-        value->erase(value->begin() + removeIndex);
-
-    if (ImGui::Button(("+ Add##" + context.fieldId).c_str(),ImVec2(-1, 0)))
-    {
-        value->push_back(nullptr);
-    }
-}
-
-
-std::string EntityVectorField::Serialize()
-{
-    std::string result;
-
-    for (size_t i = 0; i < value->size(); ++i)
-    {
-        if (i > 0)
-            result += ";";
-
-        Entity *ptr = (*value)[i];
-
-        if (ptr == nullptr)
-            continue;
-
-        result += ptr->GetGUID();
-    }
-
-    return result;
-}
-
-void EntityVectorField::Deserialize(const std::string &serialized)
-{
-    serializedValue = serialized;
-
-    value->clear();
 }

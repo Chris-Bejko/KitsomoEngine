@@ -10,7 +10,9 @@ bool Bullet::Init()
 	Field("lastColorString", lastColorString);
 	Field("force", force);
 	entity->transform->scale = Vector2F(0.05f, 0.05f);
-	rb = &entity->GetComponent<Rigidbody>();
+	// Init runs while the prefab is still adding components, so the Rigidbody
+	// may not exist yet; AddForce() fetches it again when needed.
+	rb = entity->TryGetComponent<Rigidbody>();
 	return true;
 }
 
@@ -52,8 +54,9 @@ void Bullet::SetColor(Color color)
 {
 	lastColor = color;
 	lastColorString = color.SerializeColor();
-	sprite = &entity->GetComponent<Sprite>();
-	sprite->SetColor(color);
+	sprite = entity->TryGetComponent<Sprite>();
+	if (sprite)
+		sprite->SetColor(color);
 }
 
 void Bullet::OnTriggerEnter(Collider &other)

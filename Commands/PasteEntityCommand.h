@@ -6,6 +6,7 @@
 #include "Vector2.h"
 #include "Transform.h"
 #include "ComponentRegistry.h"
+#include "GUIDRemap.h"
 class PasteEntityCommand : public Command
 {
 public:
@@ -27,9 +28,15 @@ public:
 
         std::string newName = Engine::get().GetManager()->GetUniqueName(clipboard.name);
 
-        pastedEntity = new Entity(newName);
+        // Fresh GUIDs for the copy; references to the source entity's own
+        // components are rewritten to point at the pasted ones.
+        std::vector<SerializedEntity> copy(1, SerializedEntity(clipboard.name, clipboard.guid));
+        copy[0].GetComponents() = clipboard.components;
+        RemapGUIDs(copy);
 
-        for (const auto &serialized : clipboard.components)
+        pastedEntity = new Entity(newName, copy[0].GetGUID());
+
+        for (const auto &serialized : copy[0].GetComponents())
         {
             auto it = ComponentRegistry::get().GetAll().find(serialized.GetType());
 

@@ -4,6 +4,8 @@
 #include "Engine.h"
 #include "Vector2.h"
 #include "Transform.h"
+#include "ComponentRegistry.h"
+#include "GUIDRemap.h"
 class DuplicateEntityCommand : public Command
 {
 public:
@@ -18,25 +20,17 @@ public:
             return;
 
         std::string newName = Engine::get().GetManager()->GetUniqueName(originalEntity->GetName());
-        duplicatedEntity = new Entity(newName);
+        // Same data Save() writes (Transform included, so rotation/scale are
+        // kept), with fresh GUIDs and self-references rewritten.
+        std::vector<SerializedEntity> copy(1, SerializedEntity(originalEntity->GetName(), originalEntity->GetGUID()));
+        copy[0].GetComponents() = originalEntity->GetSerializedComponents();
+        RemapGUIDs(copy);
 
-        for (const auto &originalComponent : originalEntity->GetComponents())
+        duplicatedEntity = new Entity(newName, copy[0].GetGUID());
+
+        for (const auto &serialized : copy[0].GetComponents())
         {
-            if (!originalComponent || typeid(*originalComponent).name() == typeid(Transform).name())
-                continue;
-
-            SerializedComponent serialized;
-            std::string componentName = typeid(*originalComponent).name();
-            componentName = std::regex_replace(componentName, std::regex("class "), "");
-            serialized.SetType(componentName);
-
-            for (const auto &field : originalComponent->GetSerializedFields())
-            {
-                if (field)
-                    serialized.AddSerializedField(field->GetName(), field->Serialize());
-            }
-
-            auto it = ComponentRegistry::get().GetAll().find(componentName);
+            auto it = ComponentRegistry::get().GetAll().find(serialized.GetType());
             if (it != ComponentRegistry::get().GetAll().end())
                 it->second.factory(duplicatedEntity, serialized);
         }

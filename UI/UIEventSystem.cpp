@@ -11,7 +11,7 @@ void UIEventSystem::Register(UIButton *button)
 
 void UIEventSystem::Unregister(UIButton *button)
 {
-    auto &guid = button->GetGUID();
+    const std::string guid = button->GetGUID();
     registeredGUIDs.erase(
         std::remove(registeredGUIDs.begin(), registeredGUIDs.end(), guid),
         registeredGUIDs.end());
@@ -25,8 +25,8 @@ void UIEventSystem::Clear()
 
 void UIEventSystem::Update()
 {
-    if (Engine::get().isEngine)
-    return; // only in play mode
+    if (!Engine::get().IsPlaying())
+        return; // only while the game runs
     auto mousePixel = sf::Mouse::getPosition(Engine::get().GetWindow());
     sf::View defaultView = Engine::get().GetWindow().getDefaultView();
     sf::Vector2f mouse = Engine::get().GetWindow().mapPixelToCoords(mousePixel, defaultView);
@@ -103,4 +103,10 @@ void UIEventSystem::Update()
             }
         }
     }
+}
+
+UIEventSystem &UIEventSystem::get()
+{
+	static UIEventSystem instance;
+	return instance;
 }

@@ -62,19 +62,20 @@ public:
     int GetGameState() {return gameState; }
 
 private:
-    UIText *scoreText = nullptr;
-    UIText *finalScoreText = nullptr;
-    UIText *highScoreText = nullptr;
+    // References to other entities: handles, so they read as empty once
+    // destroyed instead of dangling.
+    Handle<UIText> scoreText;
+    Handle<UIText> finalScoreText;
+    Handle<UIText> highScoreText;
 
+    Handle<UIButton> playButton;
+    Handle<UIButton> mainMenuButton;
+    Handle<UIButton> playAgainButton;
 
-    UIButton *playButton = nullptr;
-    UIButton *mainMenuButton = nullptr;
-    UIButton *playAgainButton = nullptr;
-
-    Entity *player = nullptr;
-    Entity *environment = nullptr;
-    Entity *startUI = nullptr;
-    Entity *endUI = nullptr;
+    Handle<Entity> player;
+    Handle<Entity> environment;
+    Handle<Entity> startUI;
+    Handle<Entity> endUI;
 
     int gameState;
     std::vector<int> ExampleSerializedVector;

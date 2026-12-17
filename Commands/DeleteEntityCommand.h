@@ -1,4 +1,5 @@
 #pragma once
+#include "ComponentTypeRegistry.h"
 #include "Command.h"
 #include "EntityClipboard.h"
 #include "Entity.h"
@@ -22,8 +23,7 @@ DeleteEntityCommand(Entity* entity) : entityToDelete(entity)
                 continue;
 
             SerializedComponent serialized;
-            std::string componentName = typeid(*component).name();
-            componentName = std::regex_replace(componentName, std::regex("class "), "");
+            std::string componentName = ComponentTypeName(typeid(*component));
             serialized.SetType(componentName);
             serialized.SetGUID(component->GetGUID());
 

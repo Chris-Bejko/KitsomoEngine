@@ -19,8 +19,13 @@ bool Camera::Init()
     return true;
 }
 
-void Camera::update(float dt)
+void Camera::lateUpdate(float dt)
 {
+    if (Transform *target = followTarget.Get())
+    {
+        const Vector2F position = target->GetWorldPosition();
+        view.setCenter(position.x, position.y);
+    }
     Engine::get().SetView(view);
 }
 

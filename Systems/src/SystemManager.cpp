@@ -1,12 +1,15 @@
 #include "SystemManager.h"
 
-SystemsManager* SystemsManager::s_instance = nullptr;
+
+void SystemsManager::AddSystem(std::unique_ptr<System> system)
+{
+    if (system)
+        systems.emplace_back(std::move(system));
+}
 
 void SystemsManager::AddSystem(System* system)
 {
-    std::unique_ptr<System> uniquePtr{ system };
-
-    systems.emplace_back(std::move(uniquePtr));
+    AddSystem(std::unique_ptr<System>(system));
 }
 
 void SystemsManager::Update()

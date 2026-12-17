@@ -6,11 +6,7 @@
 class CommandHistory
 {
 public:
-	static CommandHistory& get()
-	{
-		static CommandHistory instance;
-		return instance;
-	}
+	static CommandHistory &get();
 
 	void Execute(std::unique_ptr<Command> command)
 	{

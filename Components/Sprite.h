@@ -60,6 +60,11 @@ public:
         const std::string& fieldName) override;
 
 private:
+    // Copies the entity's current world transform onto the sf::Sprite.
+    // Physics steps move transforms between frames, so anything that reads
+    // the sprite's bounds (colliders) syncs first instead of trusting the
+    // pose from the last update().
+    void SyncTransform();
     void UpdateSprite();
     void RefreshColor();
 

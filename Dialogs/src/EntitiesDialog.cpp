@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "EditorApp.h"
 #include "SceneManager.h"
 #include "EntitiesDialog.h"
 #include "ColorPalletes.h"
@@ -126,7 +127,7 @@ void EntitiesDialog::DisplayEntityNode(Entity *e)
 		float currentTime = ImGui::GetTime();
 		if (lastClickedEntity == e && (currentTime - lastClickTime) < 0.3f)
 		{
-			Engine::get().FocusOnEntity(e);
+			EditorApp::get().FocusOnEntity(e);
 			e->displayComponents = true;
 		}
 		lastClickedEntity = e;

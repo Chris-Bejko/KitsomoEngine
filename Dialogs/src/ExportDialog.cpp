@@ -7,7 +7,9 @@
 #include "StatusManager.h"
 #include "DialogManager.h"
 #include "imgui.h"
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 REGISTER_DIALOG(ExportDialog);
 
@@ -28,6 +30,27 @@ ExportDialog::ExportDialog()
 void ExportDialog::Open()
 {
     showDialog = true;
+
+    // Default (or replace the old dangerous default) with <project>/Export,
+    // which is gitignored and owned by the exporter.
+    const std::string current = outputDirectoryBuffer;
+    if ((current.empty() || current == "Build" || current == "build") && SceneManager::get().HasProjectRoot())
+    {
+        outputDirectory = (SceneManager::get().GetProjectRootPath() / "Export").string();
+        std::strncpy(outputDirectoryBuffer, outputDirectory.c_str(), sizeof(outputDirectoryBuffer) - 1);
+    }
+
+    // Startup scene: keep the choice if the scene still exists, else the open
+    // scene, else the first one.
+    const std::vector<std::string> scenes = SceneManager::get().GetAvailableScenes();
+    const auto exists = [&](const std::string &name) { return std::find(scenes.begin(), scenes.end(), name) != scenes.end(); };
+    if (!exists(startupSceneBuffer))
+    {
+        const std::string open = SceneManager::get().GetCurrentScene();
+        startupScene = exists(open) ? open : (scenes.empty() ? std::string() : scenes.front());
+        std::memset(startupSceneBuffer, 0, sizeof(startupSceneBuffer));
+        std::strncpy(startupSceneBuffer, startupScene.c_str(), sizeof(startupSceneBuffer) - 1);
+    }
 }
 
 void ExportDialog::Close()
@@ -145,10 +168,21 @@ ImGui::InputText("##gameName",gameNameBuffer,sizeof(gameNameBuffer));
 
     ImGui::SetNextItemWidth(-1);
 
-    ImGui::InputText(
-        "##startupScene",
-        startupSceneBuffer,
-        sizeof(startupSceneBuffer));
+    if (ImGui::BeginCombo("##startupScene", startupSceneBuffer[0] ? startupSceneBuffer : "(no scenes in the project)"))
+    {
+        for (const std::string &scene : SceneManager::get().GetAvailableScenes())
+        {
+            const bool selected = scene == startupSceneBuffer;
+            if (ImGui::Selectable(scene.c_str(), selected))
+            {
+                std::memset(startupSceneBuffer, 0, sizeof(startupSceneBuffer));
+                std::strncpy(startupSceneBuffer, scene.c_str(), sizeof(startupSceneBuffer) - 1);
+            }
+            if (selected)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
 
     ImGui::Spacing();
 
@@ -169,6 +203,14 @@ ImGui::InputText("##gameName",gameNameBuffer,sizeof(gameNameBuffer));
     ImGui::Checkbox(
         "Copy OpenAL",
         &copyOpenAL);
+
+    ImGui::Checkbox(
+        "Release build",
+        &releaseBuild);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Optimised build to ship. Builds the engine and scripts in Release first,\n"
+                          "so the first Release export takes a few minutes.\n"
+                          "Untick for a Debug build (uses the editor's debug builds; debuggable).");
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -201,6 +243,7 @@ ImGui::InputText("##gameName",gameNameBuffer,sizeof(gameNameBuffer));
         settings.startupScene = startupSceneBuffer;
         settings.copyAssets = copyAssets;
         settings.copyOpenAL = copyOpenAL;
+        settings.configuration = releaseBuild ? "Release" : "Debug";
 
         exporting = true;
 

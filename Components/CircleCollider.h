@@ -1,6 +1,9 @@
 #pragma once
+#include <algorithm>
 #include "../Collision/Collider.h"
 
+// Circle collider centred on the entity. Editing in the scene view is done by
+// the editor's ColliderEditTool through GetRadius()/SetRadius().
 class CircleCollider : public Collider
 {
 public:
@@ -8,26 +11,16 @@ public:
     CircleCollider(std::string tag, float radius, bool isTrigger = false);
 
     bool Init() override;
-    void update(float dt) override;
-    void updateEngine(float dt) override;
-    void draw() override;
 
     bool Intersects(Collider& other) override;
     sf::FloatRect GetBounds() override;
-    void DrawDebug() override;
     ColliderType GetType() override { return ColliderType::Circle; }
 
     float GetRadius() { return radius; }
+    void SetRadius(float value) { radius = std::max(1.f, value); }
     sf::Vector2f GetCenter();
 
 private:
     float radius = 50.f;
-    sf::CircleShape colliderVisual;
     bool configuredRadius = false;
-
-    // Edit mode drag
-    void UpdateEditMode();
-    sf::Vector2f dragStartMouse;
-    float dragStartRadius = 0.f;
-    bool draggingRadius = false;
 };

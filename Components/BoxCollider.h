@@ -6,6 +6,10 @@
 #include <SFML/Graphics.hpp>
 #include "Collider.h"
 
+// Axis-aligned box collider. The hitbox is in the sprite's local space when
+// the entity has a Sprite (so it follows the sprite's transform), otherwise
+// it is a world-space rectangle. Editing in the scene view is done by the
+// editor's ColliderEditTool through GetHitbox()/SetHitbox().
 class BoxCollider : public Collider
 {
 public:
@@ -19,48 +23,20 @@ public:
 
 	bool Init() override;
 
-    bool Intersects(Collider& other) override;
-    sf::FloatRect GetBounds() override;
-    void DrawDebug() override;
-    ColliderType GetType() override { return ColliderType::Box; }
-
-	void SetUpColliderVisuals();
-
-	void draw() override final;
-
-	void updateEngine(float dt) override final;
+	bool Intersects(Collider &other) override;
+	sf::FloatRect GetBounds() override;
+	ColliderType GetType() override { return ColliderType::Box; }
 
 	std::string GetCollisionTag();
 
+	// World-space rectangle used for collision.
 	sf::FloatRect GetRect();
 
-	void DrawEditorButton() override;
+	// Local hitbox, as serialized.
+	sf::FloatRect GetHitbox() const { return hitbox; }
+	void SetHitbox(const sf::FloatRect &value) { hitbox = value; }
 
 private:
-	friend class Collision;
-	float offset_x, offset_y;
 	sf::FloatRect hitbox;
-	bool configuredHitbox;
-	sf::RectangleShape colliderVisual;
-	enum class DragHandle
-	{
-		None,
-		Top,
-		Bottom,
-		Left,
-		Right,
-		TopLeft,
-		TopRight,
-		BottomLeft,
-		BottomRight,
-	};
-
-	DragHandle activeDrag = DragHandle::None;
-	sf::Vector2f dragStartMouse;
-	sf::FloatRect dragStartHitbox;
-	void UpdateEditMode();
-	DragHandle GetHoveredHandle(sf::Vector2f mousePos);
-	void DrawHandles();
-
+	bool configuredHitbox = false;
 };
-

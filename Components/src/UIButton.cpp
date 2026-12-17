@@ -2,7 +2,6 @@
 #include "UIEventSystem.h"
 #include "Canvas.h"
 #include "Engine.h"
-#include "imgui.h"
 #include "UIText.h"
 #include "UIImage.h"
 #include "UIRect.h"
@@ -105,9 +104,3 @@ void UIButton::updateEngine(float dt)
     draw(); // show in editor too
 }
 
-void UIButton::DrawEditorButton()
-{
-    ImGui::Separator();
-    ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), "Button Settings");
-    ImGui::Checkbox("Interactable", &interactable);
-}
