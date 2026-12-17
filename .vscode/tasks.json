@@ -1,0 +1,35 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            // Configures the first time (build/ has no build.ninja yet), then
+            // builds the Debug editor, project check and unit tests.
+            "label": "Build Engine (Linux)",
+            "type": "shell",
+            "command": "[ -f build/build.ninja ] || cmake --preset linux && cmake --build --preset linux",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": {
+                "base": "$gcc",
+                "fileLocation": ["autoDetect", "${workspaceFolder}/build"]
+            }
+        },
+        {
+            // Build, then start the editor without a debugger. It must run
+            // from the engine root: that is how it finds the engine.
+            "label": "Build & Run ECSEngine (Linux)",
+            "type": "shell",
+            "command": "${workspaceFolder}/build/Debug/ECSEngine",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "Build Engine (Linux)",
+            "problemMatcher": []
+        }
+    ]
+}
