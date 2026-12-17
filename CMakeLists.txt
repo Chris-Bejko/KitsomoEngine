@@ -193,6 +193,9 @@ endif()
 include(CTest)
 
 if(BUILD_TESTING)
+    # Unit tests: compile the few engine sources they test directly, so they
+    # need neither SFML nor the engine library (CI builds them with
+    # ECSEngine_ENABLE_RUNTIME=OFF).
     add_executable(ECSEngineUnitTests
         Tests/TestSuite.cpp
         Base/src/ComponentTypeRegistry.cpp
@@ -220,6 +223,7 @@ if(BUILD_TESTING)
 
     function(add_engine_unit_test test_name)
         add_test(NAME ${test_name} COMMAND ECSEngineUnitTests ${test_name})
+        set_tests_properties(${test_name} PROPERTIES LABELS unit)
     endfunction()
 
     add_engine_unit_test(Registry.RegistersAndFindsAName)
@@ -254,6 +258,65 @@ if(BUILD_TESTING)
     add_engine_unit_test(Assets.PathsAreStoredRelativeToTheProject)
 endif()
 
+if(BUILD_TESTING AND ECSEngine_ENABLE_RUNTIME)
+    # Integration tests: the real engine working together, each test in its own
+    # process. Entity-level tests use the engine library directly; engine-level
+    # tests start the engine headless (a hidden window: needs a display, CI
+    # uses xvfb) with a throwaway project. Run them with
+    #   ctest --preset linux -L integration     (Windows: ctest --test-dir build -C Debug -L integration)
+    # A new INTEGRATION_TEST(Name) must also be listed below.
+    add_executable(ECSEngineIntegrationTests
+        Tests/IntegrationMain.cpp
+        Tests/IntegrationSuite.cpp
+        Tests/EngineIntegrationTests.cpp
+        Tests/HotReloadIntegrationTests.cpp
+    )
+    target_include_directories(ECSEngineIntegrationTests PRIVATE Tests/)
+    # EditorApp (play mode) lives in the editor library.
+    target_link_libraries(ECSEngineIntegrationTests PRIVATE ECSEngineEditor ECSEngineCore)
+
+    function(add_engine_integration_test test_name)
+        add_test(NAME Integration.${test_name} COMMAND ECSEngineIntegrationTests ${test_name})
+        # From the engine root: the engine loads its font from Assets/ there.
+        set_tests_properties(Integration.${test_name} PROPERTIES
+            LABELS "integration;${ARGN}"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        )
+    endfunction()
+
+    # Entities and components, no engine (Tests/IntegrationSuite.cpp)
+    add_engine_integration_test(EntityManagerLifecycle)
+    add_engine_integration_test(EntityHierarchyAndTransforms)
+    add_engine_integration_test(EntityActiveHierarchy)
+    add_engine_integration_test(EntityManagerRemovesPendingEntities)
+    add_engine_integration_test(EntitySerializesComponentFields)
+    add_engine_integration_test(EntityComponentLifecycle)
+    add_engine_integration_test(EntityManagerClearsInspectorState)
+    add_engine_integration_test(EntityManagerSerializesEntitySet)
+
+    # The engine, headless (Tests/EngineIntegrationTests.cpp)
+    add_engine_integration_test(SceneSaveLoadRoundTrip engine)
+    add_engine_integration_test(SceneReplaceKeepsPersistentEntities engine)
+    add_engine_integration_test(SceneEmptySceneLoadsAndMissingSceneFails engine)
+    add_engine_integration_test(SceneReferencesResolveAfterLoad engine)
+    add_engine_integration_test(PrefabInstancesAreIndependentCopies engine)
+    add_engine_integration_test(PrefabInternalReferencesPointIntoTheInstance engine)
+    add_engine_integration_test(PlayModeStopRestoresTheEditScene engine)
+    add_engine_integration_test(PhysicsGravityAcceleratesBodies engine)
+    add_engine_integration_test(PhysicsIsIndependentOfFrameRate engine)
+    add_engine_integration_test(PhysicsForcesImpulsesAndVelocityChanges engine)
+    add_engine_integration_test(PhysicsBodyLandsOnStaticFloor engine)
+    add_engine_integration_test(CollisionCallbacksEnterStayExit engine)
+    add_engine_integration_test(CollisionTriggersDontPushBodies engine)
+    add_engine_integration_test(CollisionInactiveEntitiesAreIgnored engine)
+    add_engine_integration_test(CollisionDestroyingAnEntityInACallbackIsSafe engine)
+    add_engine_integration_test(DestroyRemovesChildrenAndNullsHandles engine)
+
+    # Hot reload with the real script compiler: needs Python 3 and CMake, and
+    # takes a while (Tests/HotReloadIntegrationTests.cpp)
+    add_engine_integration_test(HotReloadKeepsTheSceneAndRunsTheNewCode engine slow)
+endif()
+
 if(ECSEngine_ENABLE_RUNTIME)
     # Headless check of a real project: loads and round-trips every scene and
     # prefab. Run from the engine root:
@@ -266,7 +329,11 @@ if(ECSEngine_ENABLE_RUNTIME)
     # (On Linux the executables find SFML's shared libraries through RPATH.)
     set(SFML_BIN_DIR "${CMAKE_SOURCE_DIR}/bin")
     if(WIN32)
-        foreach(exe_target ECSEngine ECSEngineProjectCheck)
+        set(SFML_DLL_TARGETS ECSEngine ECSEngineProjectCheck)
+        if(TARGET ECSEngineIntegrationTests)
+            list(APPEND SFML_DLL_TARGETS ECSEngineIntegrationTests)
+        endif()
+        foreach(exe_target ${SFML_DLL_TARGETS})
             add_custom_command(TARGET ${exe_target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${SFML_BIN_DIR}/sfml-graphics${SFML_SUFFIX}-2.dll"
