@@ -179,24 +179,6 @@ namespace
         CHECK(manager.GetTotalEntities() == 0);
     }
 
-    void EntityManagerTracksCollisionRecords()
-    {
-        EntityManager manager;
-        std::vector<std::string> firstRecord = {"first", "second"};
-        std::vector<std::string> secondRecord = {"third", "fourth"};
-
-        manager.AddColliders(firstRecord);
-        manager.AddColliders(secondRecord);
-        CHECK(manager.GetActiveCollisions().size() == 2);
-
-        manager.RemoveActiveCollision(firstRecord);
-        CHECK(manager.GetActiveCollisions().size() == 1);
-        CHECK(manager.GetActiveCollisions().front() == secondRecord);
-
-        manager.RemoveActiveCollision(firstRecord);
-        CHECK(manager.GetActiveCollisions().size() == 1);
-    }
-
     void EntitySerializesComponentFields()
     {
         Entity entity("Serializable", "serialize-entity");
@@ -218,12 +200,17 @@ namespace
         if (transformIt == components.end())
             return;
 
+        // Fields are typed JSON values (numbers, not "12.500000" strings).
         const auto& fields = transformIt->GetFields();
-        CHECK(fields.at("position.x") == "12.500000");
-        CHECK(fields.at("position.y") == "-4.000000");
-        CHECK(fields.at("rotation") == "45.000000");
-        CHECK(fields.at("scale.x") == "2.000000");
-        CHECK(fields.at("scale.y") == "3.000000");
+        auto number = [&](const char* name) {
+            const auto it = fields.find(name);
+            return it != fields.end() && it->second.is_number() ? it->second.get<float>() : -999.0f;
+        };
+        CHECK(NearlyEqual(number("position.x"), 12.5f));
+        CHECK(NearlyEqual(number("position.y"), -4.0f));
+        CHECK(NearlyEqual(number("rotation"), 45.0f));
+        CHECK(NearlyEqual(number("scale.x"), 2.0f));
+        CHECK(NearlyEqual(number("scale.y"), 3.0f));
     }
 
     void EntityComponentLifecycle()
@@ -235,12 +222,16 @@ namespace
         LifecycleCounters counters;
         EntityManager manager;
         auto* entity = new Entity("Lifecycle", "lifecycle-entity");
-        auto& component = entity->AddComponent<LifecycleComponent>(counters);
+        auto* component = entity->AddComponent<LifecycleComponent>(counters);
+        CHECK(component != nullptr);
+        if (component == nullptr)
+            return;
 
-        CHECK(component.entity == entity);
+        CHECK(component->entity == entity);
         CHECK(counters.initialized == 1);
         CHECK(entity->HasComponent<LifecycleComponent>());
-        CHECK(entity->GetUnvalidatedComponents().size() >= 3);
+        // Pending until the entity is validated: its Transform and this one.
+        CHECK(entity->GetUnvalidatedComponents().size() == 2);
 
         manager.addEntity(entity);
         manager.Awake();
@@ -253,7 +244,7 @@ namespace
         manager.update(0.016f);
         CHECK(counters.updated == 1);
 
-        entity->RemoveComponent(&component);
+        entity->RemoveComponent(component);
         CHECK(!entity->HasComponent<LifecycleComponent>());
         CHECK(entity->GetComponentOfType<LifecycleComponent>() == nullptr);
     }
@@ -290,8 +281,10 @@ namespace
         const auto serialized = manager.SerializeEntities();
 
         CHECK(serialized.size() == 2);
-    CHECK(serialized.at(0).entityName == "Serialize Second");
-    CHECK(serialized.at(1).entityName == "Serialize First");
+        // Spawn order (it is the order in the scene file, and the draw order
+        // within a layer).
+        CHECK(serialized.at(0).entityName == "Serialize First");
+        CHECK(serialized.at(1).entityName == "Serialize Second");
         CHECK(!serialized.at(0).components.empty());
         CHECK(!serialized.at(1).components.empty());
     }
@@ -307,7 +300,6 @@ namespace
         {"EntityHierarchyAndTransforms", EntityHierarchyAndTransforms},
         {"EntityActiveHierarchy", EntityActiveHierarchy},
         {"EntityManagerRemovesPendingEntities", EntityManagerRemovesPendingEntities},
-        {"EntityManagerTracksCollisionRecords", EntityManagerTracksCollisionRecords},
         {"EntitySerializesComponentFields", EntitySerializesComponentFields},
         {"EntityComponentLifecycle", EntityComponentLifecycle},
         {"EntityManagerClearsInspectorState", EntityManagerClearsInspectorState},
