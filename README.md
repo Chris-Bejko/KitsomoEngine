@@ -80,11 +80,20 @@ cmake --preset all
 cmake --build --preset all
 ```
 
-Run the unit tests with:
+Run the tests with:
 
 ```bash
-ctest --test-dir build -C Debug
+ctest --test-dir build -C Debug                   # everything (on Linux: ctest --preset linux)
+ctest --test-dir build -C Debug -L unit           # unit tests only
+ctest --test-dir build -C Debug -L integration    # integration tests
+ctest --test-dir build -C Debug -LE slow          # all but the slow ones
 ```
+
+- **Unit tests** (`Tests/TestSuite.cpp`) test single classes, without SFML or the engine library.
+- **Integration tests** run the real engine, each in its own process: entities and components (`Tests/IntegrationSuite.cpp`), and the headless engine with a throwaway project (`Tests/EngineIntegrationTests.cpp`: scenes, prefabs, play mode, physics, collisions, destruction). The engine ones (label `engine`) open a hidden window, so they need a display; CI runs them under `xvfb-run`.
+- **Hot reload** (`Tests/HotReloadIntegrationTests.cpp`, label `slow`) copies `Tests/Fixtures/HotReloadProject`, compiles its script, then edits and reloads it, including a compile error. It needs Python 3 and takes ~15 s.
+
+To add an integration test, write `INTEGRATION_TEST(Name) { ... CHECK(...); }` in one of those files and add `add_engine_integration_test(Name ...)` to `CMakeLists.txt`.
 
 ### Linux (work in progress)
 

@@ -27,15 +27,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # The integration tests link the real engine core, so they need SFML
-      # (built from source by CMake) and its dependencies.
+      # The integration tests run the real engine: SFML (built from source by
+      # CMake) and its dependencies; a virtual display with software OpenGL
+      # for its hidden window (xvfb, mesa); Python 3 for the hot reload test,
+      # which compiles a project's scripts.
       - name: Install build tools and SFML dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            cmake ninja-build g++ git ccache \
+            cmake ninja-build g++ git ccache python3 \
             libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev \
-            libgl1-mesa-dev libfreetype-dev libopenal-dev libflac-dev libvorbis-dev
+            libgl1-mesa-dev libfreetype-dev libopenal-dev libflac-dev libvorbis-dev \
+            xvfb xauth libgl1-mesa-dri
 
       - name: Set up compiler cache
         run: |
@@ -64,9 +67,8 @@ jobs:
       - name: Build integration tests
         run: cmake --build --preset linux --target ECSEngineIntegrationTests
 
-      # They don't open a window, so no virtual display is needed.
       - name: Run integration tests
-        run: ctest --preset linux -L integration
+        run: xvfb-run -a ctest --preset linux -L integration --output-on-failure
 
       - name: Show compiler cache statistics
         if: always()

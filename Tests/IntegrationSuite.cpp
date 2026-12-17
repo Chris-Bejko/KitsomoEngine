@@ -1,3 +1,5 @@
+#include "IntegrationTest.h"
+
 #include "Component.h"
 #include "ComponentTypeRegistry.h"
 #include "Entity.h"
@@ -12,26 +14,10 @@
 #include <iostream>
 #include <string>
 
+using IntegrationTest::NearlyEqual;
+
 namespace
 {
-    int failures = 0;
-
-    void Check(bool condition, const char* expression)
-    {
-        if (condition)
-            return;
-
-        ++failures;
-        std::cerr << "FAILED: " << expression << '\n';
-    }
-
-#define CHECK(...) Check((__VA_ARGS__), #__VA_ARGS__)
-
-    bool NearlyEqual(float actual, float expected)
-    {
-        return std::fabs(actual - expected) < 0.001f;
-    }
-
     struct LifecycleCounters
     {
         int initialized = 0;
@@ -73,7 +59,9 @@ namespace
         LifecycleCounters& counters;
     };
 
-    void EntityManagerLifecycle()
+}
+
+INTEGRATION_TEST(EntityManagerLifecycle)
     {
         EntityManager manager;
 
@@ -100,7 +88,7 @@ namespace
         CHECK(manager.GetUnvalidatedEntities().empty());
     }
 
-    void EntityHierarchyAndTransforms()
+INTEGRATION_TEST(EntityHierarchyAndTransforms)
     {
         Entity parent("Parent", "integration-parent");
         Entity child("Child", "integration-child");
@@ -137,7 +125,7 @@ namespace
         CHECK(child.transform->GetParent() == nullptr);
     }
 
-    void EntityActiveHierarchy()
+INTEGRATION_TEST(EntityActiveHierarchy)
     {
         Entity parent("Parent", "active-parent");
         Entity child("Child", "active-child");
@@ -160,7 +148,7 @@ namespace
         CHECK(!child.IsActiveInHierarchy());
     }
 
-    void EntityManagerRemovesPendingEntities()
+INTEGRATION_TEST(EntityManagerRemovesPendingEntities)
     {
         EntityManager manager;
         auto* firstEntity = new Entity("First", "remove-first");
@@ -179,7 +167,7 @@ namespace
         CHECK(manager.GetTotalEntities() == 0);
     }
 
-    void EntitySerializesComponentFields()
+INTEGRATION_TEST(EntitySerializesComponentFields)
     {
         Entity entity("Serializable", "serialize-entity");
         entity.transform->position = Vector2F(12.5f, -4.0f);
@@ -213,7 +201,7 @@ namespace
         CHECK(NearlyEqual(number("scale.y"), 3.0f));
     }
 
-    void EntityComponentLifecycle()
+INTEGRATION_TEST(EntityComponentLifecycle)
     {
         const ComponentID componentID =
             ComponentTypeRegistry::get().RegisterType<LifecycleComponent>("IntegrationLifecycleComponent");
@@ -249,7 +237,7 @@ namespace
         CHECK(entity->GetComponentOfType<LifecycleComponent>() == nullptr);
     }
 
-    void EntityManagerClearsInspectorState()
+INTEGRATION_TEST(EntityManagerClearsInspectorState)
     {
         EntityManager manager;
         auto* firstEntity = new Entity("First", "inspector-first");
@@ -266,7 +254,7 @@ namespace
         CHECK(!secondEntity->displayComponents);
     }
 
-    void EntityManagerSerializesEntitySet()
+INTEGRATION_TEST(EntityManagerSerializesEntitySet)
     {
         EntityManager manager;
         auto* firstEntity = new Entity("Serialize First", "serialize-first");
@@ -288,47 +276,3 @@ namespace
         CHECK(!serialized.at(0).components.empty());
         CHECK(!serialized.at(1).components.empty());
     }
-
-    struct TestCase
-    {
-        const char* name;
-        void (*run)();
-    };
-
-    const TestCase testCases[] = {
-        {"EntityManagerLifecycle", EntityManagerLifecycle},
-        {"EntityHierarchyAndTransforms", EntityHierarchyAndTransforms},
-        {"EntityActiveHierarchy", EntityActiveHierarchy},
-        {"EntityManagerRemovesPendingEntities", EntityManagerRemovesPendingEntities},
-        {"EntitySerializesComponentFields", EntitySerializesComponentFields},
-        {"EntityComponentLifecycle", EntityComponentLifecycle},
-        {"EntityManagerClearsInspectorState", EntityManagerClearsInspectorState},
-        {"EntityManagerSerializesEntitySet", EntityManagerSerializesEntitySet},
-    };
-}
-
-int main(int argc, char* argv[])
-{
-    if (argc != 2)
-    {
-        std::cerr << "Usage: ECSEngineIntegrationTests <test-name>\n";
-        return 2;
-    }
-
-    for (const auto& testCase : testCases)
-    {
-        if (std::strcmp(argv[1], testCase.name) == 0)
-        {
-            testCase.run();
-            if (failures == 0)
-            {
-                std::cout << "PASSED: Integration." << testCase.name << '\n';
-                return 0;
-            }
-            return 1;
-        }
-    }
-
-    std::cerr << "Unknown integration test: " << argv[1] << '\n';
-    return 2;
-}
