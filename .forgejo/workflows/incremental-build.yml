@@ -1,0 +1,66 @@
+name: PR Incremental Build
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  incremental-build:
+    name: Incremental Engine Build (Linux)
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!contains(github.event.pull_request.title, '[skip_]') &&
+      !contains(github.event.pull_request.body, '[skip_]'))
+    runs-on: docker
+    # Pinned so the job doesn't depend on the runner's default image. It needs
+    # Node for actions/checkout and actions/cache, and CMake 3.25+ for the
+    # presets (Debian 12 has 3.25).
+    container:
+      image: node:20-bookworm
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools and SFML dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ git python3 ccache \
+            libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev \
+            libgl1-mesa-dev libfreetype-dev libopenal-dev libflac-dev libvorbis-dev
+
+      # The incremental part: ccache's objects from earlier runs are restored,
+      # so only what changed (and the first build of SFML) is compiled again.
+      - name: Set up compiler cache
+        run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESS=true" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=500M" >> "$GITHUB_ENV"
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-engine-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-engine-
+
+      - name: Configure CMake
+        run: >
+          cmake --preset linux
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build engine
+        run: cmake --build --preset linux --target ECSEngine
+
+      - name: Show compiler cache statistics
+        if: always()
+        run: ccache --show-stats

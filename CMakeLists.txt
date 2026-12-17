@@ -9,7 +9,14 @@ option(ECSEngine_ENABLE_RUNTIME "Enable SFML-dependent engine runtime targets" O
 option(ECSEngine_COMPILE_ALL_FOR_COVERAGE "Compile all engine source files into a coverage-only object target" OFF)
 
 # Remove SFML_STATIC - using dynamic SFML now
-add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+if(WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    # Every library and executable also looks for the libraries it needs in
+    # its own folder, like Windows does for DLLs. An exported game ships them
+    # all next to the executable.
+    set(CMAKE_BUILD_RPATH "$ORIGIN")
+endif()
 
 # ============================================================================
 # Sources
@@ -124,25 +131,63 @@ if(ECSEngine_COMPILE_ALL_FOR_COVERAGE)
 endif()
 
 if(ECSEngine_ENABLE_RUNTIME)
-    # Dynamic SFML
-    set(SFML_STATIC_LIBRARIES FALSE)
-    set(SFML_DIR "${CMAKE_SOURCE_DIR}/lib/cmake/SFML")
-    find_package(SFML 2.6 COMPONENTS graphics window system audio REQUIRED)
+    if(WIN32)
+        # Dynamic SFML, prebuilt MSVC binaries bundled in lib/ and bin/
+        set(SFML_STATIC_LIBRARIES FALSE)
+        set(SFML_DIR "${CMAKE_SOURCE_DIR}/lib/cmake/SFML")
+        find_package(SFML 2.6 COMPONENTS graphics window system audio REQUIRED)
 
-    target_link_directories(ECSEngineCore PUBLIC "${CMAKE_SOURCE_DIR}/lib")
+        target_link_directories(ECSEngineCore PUBLIC "${CMAKE_SOURCE_DIR}/lib")
 
-    # Link dynamic SFML libs (no -s suffix = dynamic; -d = debug, used by the
-    # Debug configuration only, so Release builds link release SFML).
-    set(SFML_SUFFIX "$<$<CONFIG:Debug>:-d>")
-    target_link_libraries(ECSEngineCore PUBLIC
-        sfml-graphics${SFML_SUFFIX}
-        sfml-window${SFML_SUFFIX}
-        sfml-system${SFML_SUFFIX}
-        sfml-audio${SFML_SUFFIX}
-        opengl32
-        winmm
-        gdi32
-    )
+        # Link dynamic SFML libs (no -s suffix = dynamic; -d = debug, used by the
+        # Debug configuration only, so Release builds link release SFML).
+        set(SFML_SUFFIX "$<$<CONFIG:Debug>:-d>")
+        target_link_libraries(ECSEngineCore PUBLIC
+            sfml-graphics${SFML_SUFFIX}
+            sfml-window${SFML_SUFFIX}
+            sfml-system${SFML_SUFFIX}
+            sfml-audio${SFML_SUFFIX}
+            opengl32
+            winmm
+            gdi32
+        )
+    else()
+        # Linux/macOS: build SFML 2.6 from source. Distros now package SFML 3,
+        # whose API is incompatible, and building it ourselves puts it where
+        # the project scripts and the exporter expect it (build/<Config>/,
+        # next to the engine, like the DLLs on Windows). Build dependencies
+        # on Debian/Ubuntu:
+        #   libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev
+        #   libgl1-mesa-dev libfreetype-dev libopenal-dev libflac-dev
+        #   libvorbis-dev
+        include(FetchContent)
+        set(BUILD_SHARED_LIBS ON CACHE BOOL "Build SFML as shared libraries" FORCE)
+        set(SFML_BUILD_NETWORK  OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_DOC      OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_TEST_SUITE OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SFML
+            GIT_REPOSITORY https://github.com/SFML/SFML.git
+            GIT_TAG 2.6.2
+            GIT_SHALLOW ON
+            SYSTEM
+        )
+        FetchContent_MakeAvailable(SFML)
+        set_target_properties(sfml-system sfml-window sfml-graphics sfml-audio PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>"
+        )
+
+        find_package(OpenGL REQUIRED)
+        # SFML's targets carry their own debug postfix, so no -d suffix here.
+        target_link_libraries(ECSEngineCore PUBLIC
+            sfml-graphics
+            sfml-window
+            sfml-system
+            sfml-audio
+            OpenGL::GL
+            ${CMAKE_DL_LIBS}
+        )
+    endif()
 endif()
 
 include(CTest)
@@ -217,17 +262,20 @@ if(ECSEngine_ENABLE_RUNTIME)
     # Uses EditorApp (Play/Stop) and the exporter, so it links the editor too.
     target_link_libraries(ECSEngineProjectCheck PRIVATE ECSEngineEditor ECSEngineCore)
 
-    # Copy SFML DLLs next to the executables so they're found at runtime
+    # Copy SFML DLLs next to the executables so they're found at runtime.
+    # (On Linux the executables find SFML's shared libraries through RPATH.)
     set(SFML_BIN_DIR "${CMAKE_SOURCE_DIR}/bin")
-    foreach(exe_target ECSEngine ECSEngineProjectCheck)
-        add_custom_command(TARGET ${exe_target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${SFML_BIN_DIR}/sfml-graphics${SFML_SUFFIX}-2.dll"
-                "${SFML_BIN_DIR}/sfml-window${SFML_SUFFIX}-2.dll"
-                "${SFML_BIN_DIR}/sfml-system${SFML_SUFFIX}-2.dll"
-                "${SFML_BIN_DIR}/sfml-audio${SFML_SUFFIX}-2.dll"
-                "${SFML_BIN_DIR}/OpenAL32.dll"
-                $<TARGET_FILE_DIR:${exe_target}>
-        )
-    endforeach()
+    if(WIN32)
+        foreach(exe_target ECSEngine ECSEngineProjectCheck)
+            add_custom_command(TARGET ${exe_target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${SFML_BIN_DIR}/sfml-graphics${SFML_SUFFIX}-2.dll"
+                    "${SFML_BIN_DIR}/sfml-window${SFML_SUFFIX}-2.dll"
+                    "${SFML_BIN_DIR}/sfml-system${SFML_SUFFIX}-2.dll"
+                    "${SFML_BIN_DIR}/sfml-audio${SFML_SUFFIX}-2.dll"
+                    "${SFML_BIN_DIR}/OpenAL32.dll"
+                    $<TARGET_FILE_DIR:${exe_target}>
+            )
+        endforeach()
+    endif()
 endif()

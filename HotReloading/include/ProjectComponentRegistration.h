@@ -5,6 +5,35 @@
 #include "ComponentRegistry.h"
 #include "SerializableScript.h"
 
+#include <cstddef>
+#include <tuple>
+#include <utility>
+
+// ============================================================
+// Required component checking
+// ============================================================
+
+template <typename RequiredTuple, std::size_t... I>
+bool ProjectModuleHasRequiredTypesImpl(Entity *entity, std::index_sequence<I...>)
+{
+    return (entity->HasComponentOfType<std::tuple_element_t<I, RequiredTuple>>() && ...);
+}
+
+template <typename T>
+bool ProjectModuleHasRequiredTypes(Entity *entity)
+{
+    using Required = typename ComponentRegistrationMeta<T>::requiredTypes;
+
+    if constexpr (std::tuple_size_v<Required> == 0)
+    {
+        return true;
+    }
+    else
+    {
+        return ProjectModuleHasRequiredTypesImpl<Required>(entity, std::make_index_sequence<std::tuple_size_v<Required>>{});
+    }
+}
+
 // ============================================================
 // Add default
 // ============================================================

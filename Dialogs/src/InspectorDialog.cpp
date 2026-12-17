@@ -221,7 +221,7 @@ void InspectorDialog::DisplayAvailableComponents(Entity* displayEntity)
 {
 	if (addingNewComp)
 	{
-		auto &availableComponents = displayEntity->GetAvailableComponents();
+		auto availableComponents = displayEntity->GetAvailableComponents();
 		if (availableComponents.empty())
 		{
 			displayEntity->SaveAvailableComponents();

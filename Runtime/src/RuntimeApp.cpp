@@ -1,6 +1,8 @@
 #include "RuntimeApp.h"
 
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 
 #include <cstdlib>
 #include <filesystem>
@@ -15,23 +17,34 @@ namespace
 {
     std::filesystem::path ExecutableFolder()
     {
+#ifdef _WIN32
         wchar_t buffer[MAX_PATH];
         const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
         if (length == 0 || length == MAX_PATH)
             return {};
         return std::filesystem::path(buffer).parent_path();
+#else
+        std::error_code ec;
+        const std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", ec);
+        return ec ? std::filesystem::path() : executable.parent_path();
+#endif
     }
 
     void ReportStartupFailure(const RuntimeApp::Config &config, const std::string &reason)
     {
         LOG_ERROR("Game failed to start: ", reason);
         // A player who double-clicked the exe would otherwise just see the
-        // window vanish.
+        // window vanish. (Elsewhere there is no standard message box; the
+        // error is in the log and on the terminal.)
+#ifdef _WIN32
         if (config.visible)
         {
             const std::string text = reason + "\n\nSee runtime.log next to the game for details.";
             MessageBoxA(nullptr, text.c_str(), config.windowTitle.c_str(), MB_OK | MB_ICONERROR);
         }
+#else
+        (void)config;
+#endif
     }
 }
 

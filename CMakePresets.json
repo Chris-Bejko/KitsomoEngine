@@ -23,6 +23,11 @@
                 "CMAKE_C_FLAGS": "--coverage -O0 -g",
                 "CMAKE_CXX_FLAGS": "--coverage -O0 -g",
                 "CMAKE_EXE_LINKER_FLAGS": "--coverage"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
             }
         },
         {
@@ -34,6 +39,28 @@
             "cacheVariables": {
                 "BUILD_TESTING": "ON",
                 "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux",
+            "displayName": "Engine (Linux, Ninja Multi-Config)",
+            "description": "GCC/Clang build. Ninja Multi-Config puts binaries in build/<Config>/ like Visual Studio, which the script compiler and exporter expect. SFML 2.6 is built from source unless installed.",
+            "generator": "Ninja Multi-Config",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "BUILD_TESTING": "ON",
+                "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}"
+            },
+            "condition": {
+                "type": "notEquals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
             }
         }
     ],
@@ -41,7 +68,12 @@
         {
             "name": "all",
             "configurePreset": "all",
-            "configuration": "Debug"
+            "configuration": "Debug",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
         },
         {
             "name": "coverage",
@@ -49,13 +81,36 @@
             "targets": [
                 "ECSEngineCoverageObjects",
                 "ECSEngineUnitTests"
-            ]
+            ],
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux",
+            "configurePreset": "linux",
+            "configuration": "Debug"
         }
     ],
     "testPresets": [
         {
             "name": "coverage",
             "configurePreset": "coverage",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux",
+            "configurePreset": "linux",
+            "configuration": "Debug",
             "output": {
                 "outputOnFailure": true
             }

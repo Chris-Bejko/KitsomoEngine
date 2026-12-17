@@ -10,6 +10,8 @@
 #include "ScriptCompiler.h"
 #include "ProjectModuleLoader.h"
 #include "Engine.h"
+#include "Platform.h"
+#include "SharedLibrary.h"
 
 namespace
 {
@@ -22,6 +24,9 @@ namespace
     {
         return std::filesystem::absolute(projectRoot.parent_path().parent_path());
     }
+
+    // GameScripts.dll / libGameScripts.so
+    std::string GameScriptsFileName() { return SharedLibrary::FileName("GameScripts"); }
 }
 
 bool ProjectExporter::Export(
@@ -105,7 +110,7 @@ bool ProjectExporter::Export(
         // --------------------------------------------------------
         // IMPORTANT:
         //
-        // Make sure GameScripts.dll exists before exporting.
+        // Make sure the GameScripts library exists before exporting.
         //
         // We use the existing project build.
         // --------------------------------------------------------
@@ -135,12 +140,12 @@ bool ProjectExporter::Export(
             absoluteProjectRoot /
             "build" /
             settings.configuration /
-            "GameScripts.dll";
+            GameScriptsFileName();
 
         if (!std::filesystem::exists(gameScripts))
         {
             LOG_ERROR(
-                "GameScripts.dll was not found. "
+                GameScriptsFileName(), " was not found. "
                 "Build the project before exporting: ",
                 gameScripts.string().c_str());
 
@@ -214,6 +219,7 @@ bool ProjectExporter::Export(
             return false;
         }
 
+#ifdef _WIN32
         if (!IsDebug(settings))
         {
             for (const char *dll : {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"})
@@ -223,6 +229,7 @@ bool ProjectExporter::Export(
                                 ": players without the Visual C++ Redistributable won't be able to start the game.");
             }
         }
+#endif
 
         RemoveBuildFiles(exportRoot);
 
@@ -230,7 +237,7 @@ bool ProjectExporter::Export(
 
         LOG_INFO("EXPORT SUCCESSFUL");
 
-        LOG_INFO("Executable: ", (exportRoot / (settings.executableName + ".exe")).string().c_str());
+        LOG_INFO("Executable: ", (exportRoot / Platform::ExecutableFileName(settings.executableName)).string().c_str());
 
         LOG_INFO("============================================");
 
@@ -366,10 +373,9 @@ bool ProjectExporter::WriteRuntimeCMake(
          << EscapeCMake(exportRoot.string())
          << "\")\n\n";
 
-    file << "add_compile_definitions(\n";
-    file << "    NOMINMAX\n";
-    file << "    WIN32_LEAN_AND_MEAN\n";
-    file << ")\n\n";
+    file << "if(WIN32)\n";
+    file << "    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)\n";
+    file << "endif()\n\n";
 
     // ------------------------------------------------------------
     // Runtime executable
@@ -425,13 +431,15 @@ bool ProjectExporter::WriteRuntimeCMake(
     // SFML
     // ------------------------------------------------------------
 
-    file << "set(SFML_STATIC_LIBRARIES FALSE)\n";
-
-    file << "set(SFML_DIR "
+    // Windows: the bundled MSVC SFML. Elsewhere the engine build puts the
+    // SFML it builds in build/<Config>, which is already a link directory.
+    file << "if(WIN32)\n";
+    file << "    set(SFML_STATIC_LIBRARIES FALSE)\n";
+    file << "    set(SFML_DIR "
             "\"${ENGINE_ROOT}/lib/cmake/SFML\")\n";
-
-    file << "find_package(SFML 2.6 "
-            "COMPONENTS graphics window system audio REQUIRED)\n\n";
+    file << "    find_package(SFML 2.6 "
+            "COMPONENTS graphics window system audio REQUIRED)\n";
+    file << "endif()\n\n";
 
     // ------------------------------------------------------------
     // Link
@@ -449,18 +457,15 @@ bool ProjectExporter::WriteRuntimeCMake(
     file << "    sfml-system" << sfml << "\n";
     file << "    sfml-audio" << sfml << "\n";
 
-    file << "    opengl32\n";
-    file << "    winmm\n";
-    file << "    gdi32\n";
-    file << "    freetype\n";
-    file << "    flac\n";
-    file << "    vorbis\n";
-    file << "    vorbisenc\n";
-    file << "    vorbisfile\n";
-    file << "    ogg\n";
-    file << "    openal32\n";
-
     file << ")\n\n";
+
+    // SFML's own dependencies. The import libraries are in lib/ on Windows;
+    // elsewhere the SFML libraries already link theirs.
+    file << "if(WIN32)\n";
+    file << "    target_link_libraries(" << target << " PRIVATE\n";
+    file << "        opengl32 winmm gdi32 freetype flac vorbis vorbisenc vorbisfile ogg openal32\n";
+    file << "    )\n";
+    file << "endif()\n\n";
 
     // ------------------------------------------------------------
     // Put executable directly in export root
@@ -482,6 +487,12 @@ bool ProjectExporter::WriteRuntimeCMake(
 
     file << ")\n";
 
+    // Linux: find the engine, scripts and SFML libraries next to the
+    // executable wherever the game is moved, not in this machine's build tree.
+    file << "if(NOT WIN32)\n";
+    file << "    set_target_properties(" << target << " PROPERTIES BUILD_RPATH \"$ORIGIN\")\n";
+    file << "endif()\n";
+
     // ------------------------------------------------------------
     // Visual C++ runtime (Release only)
     //
@@ -495,14 +506,16 @@ bool ProjectExporter::WriteRuntimeCMake(
 
     if (!IsDebug(settings))
     {
-        file << "\nset(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)\n";
-        file << "include(InstallRequiredSystemLibraries)\n";
-        file << "if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)\n";
-        file << "    add_custom_command(TARGET " << target << " POST_BUILD\n";
-        file << "        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} \"${EXPORT_ROOT}\"\n";
-        file << "    )\n";
-        file << "else()\n";
-        file << "    message(WARNING \"Visual C++ runtime DLLs not found; the game will need the VC++ Redistributable installed.\")\n";
+        file << "\nif(MSVC)\n";
+        file << "    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)\n";
+        file << "    include(InstallRequiredSystemLibraries)\n";
+        file << "    if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)\n";
+        file << "        add_custom_command(TARGET " << target << " POST_BUILD\n";
+        file << "            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} \"${EXPORT_ROOT}\"\n";
+        file << "        )\n";
+        file << "    else()\n";
+        file << "        message(WARNING \"Visual C++ runtime DLLs not found; the game will need the VC++ Redistributable installed.\")\n";
+        file << "    endif()\n";
         file << "endif()\n";
     }
 
@@ -533,7 +546,7 @@ bool ProjectExporter::BuildForConfiguration(const std::filesystem::path &project
                     engineRoot))
     {
         LOG_ERROR("Building the engine core in ", settings.configuration,
-                  " failed. Is the engine configured? (cmake --preset all)");
+                  " failed. Is the engine configured? (cmake --preset all, or --preset linux)");
         return false;
     }
 
@@ -554,12 +567,12 @@ bool ProjectExporter::CopyGameScripts(const std::filesystem::path &projectRoot, 
         projectRoot /
         "build" /
         settings.configuration /
-        "GameScripts.dll";
+        GameScriptsFileName();
 
     // Next to the executable (where RuntimeApp's loader looks first).
     const std::filesystem::path destination =
         exportRoot /
-        "GameScripts.dll";
+        GameScriptsFileName();
 
     std::error_code ec;
 
@@ -608,50 +621,56 @@ bool ProjectExporter::CopyRuntimeDependencies(const std::filesystem::path &proje
 {
     const std::filesystem::path engineRoot = std::filesystem::absolute(projectRoot.parent_path().parent_path());
 
-    const std::filesystem::path binRoot = engineRoot / "bin";
+    [[maybe_unused]] const std::filesystem::path binRoot = engineRoot / "bin"; // Windows: SFML and OpenAL DLLs
+    const std::filesystem::path engineBuild = engineRoot / "build" / settings.configuration;
 
     // ------------------------------------------------------------
-    // ECSEngineCore.dll
+    // Engine core (ECSEngineCore.dll / libECSEngineCore.so)
     // ------------------------------------------------------------
 
-    const std::filesystem::path engineDll =
-        engineRoot /
-        "build" /
-        settings.configuration /
-        "ECSEngineCore.dll";
+    const std::string engineLibrary = SharedLibrary::FileName("ECSEngineCore");
 
-    if (!CopyFileIfExists(engineDll, exportRoot / "ECSEngineCore.dll"))
+    if (!CopyFileIfExists(engineBuild / engineLibrary, exportRoot / engineLibrary))
     {
-        LOG_ERROR("Failed to copy ECSEngineCore.dll");
+        LOG_ERROR("Failed to copy ", engineLibrary);
         return false;
     }
 
     // ------------------------------------------------------------
-    // SFML DLLs
+    // SFML
     // ------------------------------------------------------------
 
     const std::string sfml = SfmlSuffix(settings);
-    const std::vector<std::string> sfmlDlls =
-        {
-            "sfml-graphics" + sfml + "-2.dll",
-            "sfml-window" + sfml + "-2.dll",
-            "sfml-system" + sfml + "-2.dll",
-            "sfml-audio" + sfml + "-2.dll"};
 
-    for (const auto &dll : sfmlDlls)
+#ifdef _WIN32
+    const std::filesystem::path sfmlFolder = binRoot;
+    const std::string sfmlPrefix = "sfml-", sfmlExtension = "-2.dll";
+#else
+    // The engine build puts the SFML it builds next to the engine library.
+    // Copy the files under the names the libraries load each other by
+    // (their soname, e.g. libsfml-graphics-d.so.2.6).
+    const std::filesystem::path sfmlFolder = engineBuild;
+    const std::string sfmlPrefix = "libsfml-", sfmlExtension = ".so.2.6";
+#endif
+
+    for (const char *module : {"graphics", "window", "system", "audio"})
     {
-        if (!CopyFileIfExists(binRoot / dll, exportRoot / dll))
+        const std::string library = sfmlPrefix + module + sfml + sfmlExtension;
+        // copy_file follows symlinks, so this copies the library itself.
+        if (!CopyFileIfExists(sfmlFolder / library, exportRoot / library))
         {
-            LOG_ERROR("Failed to copy SFML DLL: ", dll.c_str());
+            LOG_ERROR("Failed to copy SFML library: ", library.c_str());
 
             return false;
         }
     }
 
     // ------------------------------------------------------------
-    // OpenAL
+    // OpenAL (on Linux, like SFML's other dependencies, it comes from the
+    // player's system)
     // ------------------------------------------------------------
 
+#ifdef _WIN32
     if (settings.copyOpenAL)
     {
         const std::filesystem::path openAL =
@@ -671,6 +690,7 @@ bool ProjectExporter::CopyRuntimeDependencies(const std::filesystem::path &proje
                 openAL.string().c_str());
         }
     }
+#endif
 
     return true;
 }
@@ -755,7 +775,7 @@ bool ProjectExporter::BuildExport(
     // ------------------------------------------------------------
 
     std::string configureCommand =
-        "cmake "
+        "cmake " + Platform::CMakeGeneratorArguments() +
         "-S \"" +
         exportRoot.string() +
         "\" "
@@ -799,7 +819,7 @@ bool ProjectExporter::BuildExport(
 
     const std::filesystem::path executable =
         exportRoot /
-        (settings.executableName + ".exe");
+        Platform::ExecutableFileName(settings.executableName);
 
     if (!std::filesystem::exists(executable))
     {
@@ -846,9 +866,7 @@ bool ProjectExporter::RunCommand(
         command.c_str());
 
     const std::string fullCommand =
-        "cd /d \"" +
-        workingDirectory.string() +
-        "\" && " +
+        Platform::ChangeDirectoryCommand(workingDirectory) +
         command;
 
     const int result =

@@ -8,9 +8,10 @@
 #include <sstream>
 #include <string>
 #include <ctime>
-#include <process.h> // _getpid
 
 #include "Logger.h"
+#include "Platform.h"
+#include "SharedLibrary.h"
 
 class ScriptCompiler
 {
@@ -20,7 +21,8 @@ public:
     inline static std::string enginePath = "";
     inline static int buildGeneration = 0;
 
-    // Builds <project>/build/<configuration>/GameScripts.dll ("Debug" for the
+    // Builds <project>/build/<configuration>/GameScripts.dll (libGameScripts.so
+    // on Linux; "Debug" for the
     // editor; the exporter also builds "Release").
     static bool GenerateAndCompile(const std::string& projectPath, const std::string& configuration = "Debug")
     {
@@ -139,7 +141,7 @@ public:
         // ------------------------------------------------------------
 
         std::string genCmd =
-            "python \"" +
+            std::string(Platform::PythonCommand()) + " \"" +
             resolvedEnginePath +
             "/Tools/GenerateRegistry.py\" \"" +
             projectRoot.string() +
@@ -159,7 +161,7 @@ public:
         // ------------------------------------------------------------
 
         std::string configureCmd =
-            "cmake "
+            "cmake " + Platform::CMakeGeneratorArguments() +
             "-S \"" +
             (projectRoot / "Generated").string() +
             "\" "
@@ -249,7 +251,7 @@ private:
     // PDB separate from the one the loaded DLL still uses.
     static std::string BuildTag()
     {
-        return std::to_string(_getpid()) + "_" + std::to_string(buildGeneration);
+        return std::to_string(Platform::ProcessId()) + "_" + std::to_string(buildGeneration);
     }
 
     // Old PDBs from earlier runs pile up in build/PDB. Remove those of other
@@ -257,7 +259,7 @@ private:
     static void RemoveStalePdbs(const std::filesystem::path &projectRoot)
     {
         const std::filesystem::path folder = projectRoot / "build" / "PDB";
-        const std::string mine = "GameScripts_" + std::to_string(_getpid()) + "_";
+        const std::string mine = "GameScripts_" + std::to_string(Platform::ProcessId()) + "_";
         std::error_code ec;
         for (const auto &entry : std::filesystem::directory_iterator(folder, ec))
         {
@@ -275,7 +277,8 @@ private:
     static std::string EngineStamp(const std::string &enginePath, const std::string &configuration)
     {
         std::error_code ec;
-        const std::filesystem::path dll = std::filesystem::path(enginePath) / "build" / configuration / "ECSEngineCore.dll";
+        const std::filesystem::path dll =
+            std::filesystem::path(enginePath) / "build" / configuration / SharedLibrary::FileName("ECSEngineCore");
         const auto size = std::filesystem::file_size(dll, ec);
         if (ec)
             return "";

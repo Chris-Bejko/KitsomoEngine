@@ -2,6 +2,7 @@
 
 #include "ComponentRegistry.h"
 #include "ComponentTypeRegistry.h"
+#include "ProjectComponentRegistration.h"
 
 template<typename T>
 void RegisterProjectComponentRuntime(
